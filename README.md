@@ -16,9 +16,12 @@ technical-depth/
 ├── 07-Nvidia/                 # [07] NVIDIA Hardware, Silicon Interlinks & Low-Level Systems (30 Volumes)
 ├── 08-Storage/                # [08] Storage & High-Performance Data Fabric for AI (25 Volumes)
 ├── 20-C#-GO-RUST/             # Systems-language curriculum (C#, Go, Rust)
+├── 99-Lab-Maintenance/        # Maintenance log for the DGX Spark lab (one page per session)
 ├── nvidia/                    # NVIDIA reference notes
 └── README.md                  # Master documentation entrypoint
 ```
+
+**Lab maintenance:** what was changed on the running lab, and the return check after a break, is in [**99-Lab-Maintenance/README.md**](99-Lab-Maintenance/README.md).
 
 ---
 
