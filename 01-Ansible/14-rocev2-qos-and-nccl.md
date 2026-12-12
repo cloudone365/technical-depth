@@ -343,7 +343,7 @@ Expect a results table with `0` in the `#wrong` columns and `Out of bounds value
 
     - name: Extract bus bandwidth
       ansible.builtin.set_fact:
-        nccl_busbw: "{{ nccl_run.stdout | regex_search('Avg bus bandwidth\\s*:\\s*([\\d.]+)', '\\1') | first | default('n/a') }}"
+        nccl_busbw: "{{ nccl_run.stdout | regex_search('Avg bus bandwidth\\s*:\\s*([\\d.]+)', '\\1') | default(['n/a'], true) | first }}"
         nccl_transport: "{{ nccl_run.stdout_lines | select('search', 'NET/IB|NET/Socket|Using network') | list | unique | first | default('unknown') }}"
 
     - name: Result

@@ -57,7 +57,11 @@
           driver: "{{ fw_gpu.stdout.split(',')[1] | trim }}"
           cx7: >-
             {{ fw_cx7.results | default([])
-               | map(attribute='stdout') | map('regex_search', 'firmware-version: (.*)', '\1') | map('first') | list | unique }}
+               | map(attribute='stdout') | map('default', '', true)
+               | map('regex_search', 'firmware-version: (.*)', '\1') | reject('none') | map('first') | list | unique }}
+          cx7_unreadable: >-
+            {{ fw_cx7.results | default([]) | rejectattr('rc', 'equalto', 0)
+               | map(attribute='item.name') | list }}
 
     - name: Security floor for the driver
       ansible.builtin.assert:
@@ -103,3 +107,8 @@
         msg:
           - "Pending updates: {{ fw_all | dict2items | selectattr('value.pending') | map(attribute='key') | list }}"
           - "Version mismatches across nodes: {{ fw_mismatch if fw_mismatch else 'none' }}"
+          - >-
+            CX-7 ports ethtool could not read:
+            {{ fw_all | dict2items | selectattr('value.cx7_unreadable') | items2dict
+               | map('extract', fw_all) | map(attribute='cx7_unreadable') | flatten
+               | default(['none'], true) }}
