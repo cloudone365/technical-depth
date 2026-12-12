@@ -20,6 +20,15 @@ images:
   - name: nvcr.io/nvidia/vllm
     newTag: 26.09-py3
 patches:
+  # Keep vLLM's torch.compile / AOT cache on the model-cache volume, so a restart loads the
+  # compiled graphs instead of recompiling (measured 2026-12-12: init engine 196 s -> 101 s,
+  # whole rollout 6 min 17 s -> 4 min 28 s). The cache is keyed by model + flags + vLLM
+  # version, so a changed flag or image just compiles once more.
+  - target: {kind: Deployment}
+    patch: |-
+      - op: add
+        path: /spec/template/spec/containers/0/env/-
+        value: {name: VLLM_CACHE_ROOT, value: /models/hf/vllm-cache}
   - target: {kind: ServiceMonitor}
     patch: |-
       - op: replace
