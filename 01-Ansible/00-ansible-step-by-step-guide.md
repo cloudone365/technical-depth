@@ -433,7 +433,7 @@ The end state of Chapters 19–20 is **one kubeadm root cluster that runs the LL
 
 | Context | What it is | Where |
 |---|---|---|
-| `spark-root` | kubeadm v1.36.5, `dgx-spark-1` is control plane *and* worker (no taint), `dgx-spark-2` joins as a worker if present; Cilium (VXLAN, kube-proxy kept), MetalLB L2 pool `192.168.0.110–119` | `https://192.168.0.100:6443` |
+| `spark-root` | kubeadm v1.36.8, `dgx-spark-1` is control plane *and* worker (no taint), `dgx-spark-2` joins as a worker if present; Cilium (VXLAN, kube-proxy kept), MetalLB L2 pool `192.168.0.110–119` | `https://192.168.0.100:6443` |
 | `spark-root` · `llm-serving`, `batch` | the LLM stack, directly on the root: `serving-budget` 8 CPU · up to 90 Gi · 6 slices, `batch-budget` 2 CPU · up to 12 Gi · 3 slices, one shared ~90 GiB memory pool; Traefik in `ingress` | LLM API `http://192.168.0.115` |
 | `dev-lab` | vCluster #1 in root namespace `vc-dev-lab`: 2 CPU · 4 Gi · 2 GPU slices | `https://192.168.0.111` |
 | `dev-llms` | vCluster #2 in root namespace `vc-dev-llms`, an LLM sandbox: 2 CPU · 4 Gi · 2 GPU slices | `https://192.168.0.112` |

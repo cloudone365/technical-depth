@@ -272,7 +272,7 @@ tests/run-local-checks.sh
 
    | Line | Healthy value |
    |---|---|
-   | `kubeadm` | `v1.36.5` (the value in `versions.env`) |
+   | `kubeadm` | `v1.36.8` (the value in `versions.env`) |
    | taint | `dgx-spark-1 schedulable (no control-plane taint)` |
    | GPU | `dgx-spark-1 allocatable nvidia.com/gpu=15 (time-slices)` |
    | MetalLB | `MetalLB pool lab-pool (192.168.0.110–119)` |

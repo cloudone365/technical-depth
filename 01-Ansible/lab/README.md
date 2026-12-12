@@ -212,7 +212,7 @@ cd roles/spark_baseline && molecule test
 | Component | Pin | Where |
 |---|---|---|
 | ansible-core | 2.18.x | `requirements.txt` |
-| Kubernetes (kubeadm, pkgs.k8s.io) | 1.36.5 | `roles/kubeadm_cluster/defaults` |
+| Kubernetes (kubeadm, pkgs.k8s.io) | 1.36.8 | `roles/kubeadm_cluster/defaults` |
 | Cilium chart | 1.20.2 | `roles/cilium/defaults` |
 | MetalLB chart | 0.16.0 | `roles/metallb/defaults` |
 | GPU Operator chart | v26.7.1 | `roles/gpu_operator/defaults` |

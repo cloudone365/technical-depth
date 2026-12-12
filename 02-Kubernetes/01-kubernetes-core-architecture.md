@@ -253,7 +253,7 @@ Expected (abridged):
 [PASS] containerd active
 [PASS] containerd default runtime: nvidia
 [PASS] kubelet active
-[PASS] kubeadm v1.36.5
+[PASS] kubeadm v1.36.8
 [PASS] root API server /readyz (context spark-root, KUBECONFIG=/home/dgxadmin/.kube/config)
 [PASS] dgx-spark-1 schedulable (no control-plane taint)
 [PASS] Cilium agent ready

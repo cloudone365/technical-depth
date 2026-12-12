@@ -6,7 +6,7 @@
 
 | | |
 |---|---|
-| **You will build** | The lab's **root** Kubernetes cluster, `spark-root`: kubeadm v1.36.5 on dgx-spark-1, which is control plane *and* worker. It gets containerd with the NVIDIA runtime as default, an audit log, encrypted Secrets and etcd snapshots on a timer, Cilium as the CNI and MetalLB for LoadBalancer IPs. Then the root gets the namespaces and budgets for the LLM stack, which runs directly on it, and two small vClusters, `dev-lab` and `dev-llms`, go inside it. One kubeconfig with three contexts lands on sema01's state volume, from where `tools/fetch-kubeconfig.sh` copies it to your MacBook. Built with the Semaphore templates `19.1 Kubernetes`, `20.1 GPU Operator` and `20.2 vClusters` |
+| **You will build** | The lab's **root** Kubernetes cluster, `spark-root`: kubeadm v1.36.8 on dgx-spark-1, which is control plane *and* worker. It gets containerd with the NVIDIA runtime as default, an audit log, encrypted Secrets and etcd snapshots on a timer, Cilium as the CNI and MetalLB for LoadBalancer IPs. Then the root gets the namespaces and budgets for the LLM stack, which runs directly on it, and two small vClusters, `dev-lab` and `dev-llms`, go inside it. One kubeconfig with three contexts lands on sema01's state volume, from where `tools/fetch-kubeconfig.sh` copies it to your MacBook. Built with the Semaphore templates `19.1 Kubernetes`, `20.1 GPU Operator` and `20.2 vClusters` |
 | **Hardware** | 1 DGX Spark (dgx-spark-2 optional: it joins as a worker) |
 | **Time** | 60 min (about 20 of it image pulls) |
 | **Risk** | Medium. Rewrites `/etc/containerd/config.toml` (the DGX OS original is kept as `.dgxos-orig`) and turns swap off. `playbooks/19.2-reset-kubernetes.yml` removes all of it again (§8) |
@@ -199,7 +199,7 @@ nodeRegistration:
 apiVersion: kubeadm.k8s.io/v1beta4
 kind: ClusterConfiguration
 clusterName: {{ kubeadm_cluster_name }}               # spark-root
-kubernetesVersion: v{{ kubeadm_cluster_version }}     # v1.36.5
+kubernetesVersion: v{{ kubeadm_cluster_version }}     # v1.36.8
 controlPlaneEndpoint: "{{ kubeadm_cluster_api_endpoint }}"   # 192.168.0.100:6443
 networking:
   podSubnet: 10.42.0.0/16
@@ -372,7 +372,7 @@ Reading the picture from the outside in:
 |---|---|---|
 | `prereqs.yml` | Fails if `/usr/local/bin/k3s` exists; checks `/usr/bin/nvidia-container-runtime`; `swapoff -a` and comments swap out of `/etc/fstab`; loads `overlay`, `br_netfilter` (persisted in `/etc/modules-load.d/kubernetes.conf`); sets `bridge-nf-call-iptables`, `bridge-nf-call-ip6tables`, `ip_forward` in `/etc/sysctl.d/90-kubernetes.conf` | All declarative modules |
 | `containerd.yml` | Makes DGX OS's containerd usable by kubelet (below) | Regenerates only when CRI is disabled or `SystemdCgroup` is missing |
-| `packages.yml` | pkgs.k8s.io key + repo **per minor** (`/etc/apt/keyrings/kubernetes-v1.36.asc`), checks the pinned version exists (`apt-cache madison kubeadm`), installs `kubelet`, `kubeadm`, `kubectl` `=1.36.5-1.1` and `cri-tools` (`crictl`), then **holds** the three | Exact version pin + `dpkg_selections` |
+| `packages.yml` | pkgs.k8s.io key + repo **per minor** (`/etc/apt/keyrings/kubernetes-v1.36.asc`), checks the pinned version exists (`apt-cache madison kubeadm`), installs `kubelet`, `kubeadm`, `kubectl` `=1.36.8-1.1` and `cri-tools` (`crictl`), then **holds** the three | Exact version pin + `dpkg_selections` |
 | `control_plane.yml` | Audit policy, encryption key, kubeadm config, image pre-pull, `kubeadm init`, admin kubeconfig on the Spark (context renamed to `spark-root`), context merge on the controller (state folder), etcdctl/etcdutl, snapshot timer | `kubeadm init` only if `/etc/kubernetes/admin.conf` is absent |
 | `workers.yml` | 30-minute bootstrap token + CA hash from the control plane, `JoinConfiguration`, `kubeadm join`, removes the join file | Only if `/etc/kubernetes/kubelet.conf` is absent |
 
@@ -574,7 +574,7 @@ CPU and slices are split exactly; memory is not. `llm-serving` and `batch` share
 
 - **Host prep on dgx-spark-1:** turns swap off (also in `/etc/fstab`), loads `overlay` and `br_netfilter`, and sets the three sysctls kubeadm needs. It stops right away if an old k3s is still installed.
 - **containerd:** if CRI is disabled (the stock DGX OS config), it saves `/etc/containerd/config.toml` as `config.toml.dgxos-orig` and writes containerd's full default config. Then it sets `SystemdCgroup = true` and makes `nvidia` the default runtime. Docker keeps working on the same containerd.
-- **Packages:** `kubelet`, `kubeadm`, `kubectl` at `1.36.5-1.1` from pkgs.k8s.io, then held so `apt upgrade` can't move them, plus `cri-tools` (`crictl`) from the same repository.
+- **Packages:** `kubelet`, `kubeadm`, `kubectl` at `1.36.8-1.1` from pkgs.k8s.io, then held so `apt upgrade` can't move them, plus `cri-tools` (`crictl`) from the same repository.
 - **Control plane:** audit policy, Secret encryption key (written once, never rotated by a re-run), `/etc/kubernetes/kubeadm-config.yaml`, image pre-pull, `kubeadm init`, `etcdctl`/`etcdutl`, and `etcd-snapshot.timer` (every 6 h). The API listens on `192.168.0.100:6443`.
 - **Play 2, on the controller:** Cilium 1.20.2 (VXLAN pod network, Hubble UI on NodePort 31235) and MetalLB 0.16.0 with the pool `192.168.0.110–119` on `enP7s7`.
 - **Kubeconfig:** context `spark-root` is merged into `kubeconfig-spark-lab.yaml` on sema01's state volume (other contexts are kept), and written to `~dgxadmin/.kube/config` on the Spark.
@@ -588,7 +588,7 @@ CPU and slices are split exactly; memory is not. `llm-serving` and `batch` share
 
    | Line/Field | Healthy value |
    |---|---|
-   | `get nodes` | `dgx-spark-1` `Ready`, ROLES `control-plane`, VERSION `v1.36.5`, ARCH `arm64` |
+   | `get nodes` | `dgx-spark-1` `Ready`, ROLES `control-plane`, VERSION `v1.36.8`, ARCH `arm64` |
    | `Taints` | `<none>` |
    | `Allocatable` | `cpu: 17`, memory about 109.7 GiB (printed in Ki, about 115 000 000Ki). No `nvidia.com/gpu` yet: it appears after `20.1 GPU Operator`, as `15` |
    | kube-system pods | the four static pods (`kube-apiserver-dgx-spark-1`, `etcd-dgx-spark-1`, …), `coredns` ×2, `kube-proxy`, `cilium`, `cilium-operator`, `hubble-relay`, `hubble-ui`, all `Running` |
@@ -855,7 +855,7 @@ The host copy carries `requests` and `limits` that you never wrote. They come fr
 
 #### Run it
 
-`X` stands for a **newer** patch release than the one you run (the role's default, `kubeadm_cluster_version` in `roles/kubeadm_cluster/defaults/main.yml`, is 1.36.5). Passing the version you already run changes nothing; list what the repository offers first with `apt-cache madison kubeadm` on the Spark, and only do this lab when a newer `1.36.X-1.1` is there. kubeadm upgrades go one minor at a time: control plane first, then kubelets. The full procedure is in 02-Kubernetes Chapter 01 §8.1. The `ssh` and `kubectl` steps below run from your MacBook (as `dgxadmin`, with the fetched kubeconfig); the converge step is the `19.1 Kubernetes` template. What matters for Ansible is **order**. Don't bump `kubeadm_cluster_version` and re-run `19.1-kubernetes.yml` first. `packages.yml` would install the new **kubelet** on a control plane that still runs the old API server, and a kubelet newer than its API server is outside Kubernetes' version-skew policy.
+`X` stands for a **newer** patch release than the one you run (the role's default, `kubeadm_cluster_version` in `roles/kubeadm_cluster/defaults/main.yml`, is 1.36.8; the lab was built on 1.36.5 and upgraded in December 2026). Passing the version you already run changes nothing; list what the repository offers first with `apt-cache madison kubeadm` on the Spark, and only do this lab when a newer `1.36.X-1.1` is there. kubeadm upgrades go one minor at a time: control plane first, then kubelets. The full procedure is in 02-Kubernetes Chapter 01 §8.1. The `ssh` and `kubectl` steps below run from your MacBook (as `dgxadmin`, with the fetched kubeconfig); the converge step is the `19.1 Kubernetes` template. What matters for Ansible is **order**. Don't bump `kubeadm_cluster_version` and re-run `19.1-kubernetes.yml` first. `packages.yml` would install the new **kubelet** on a control plane that still runs the old API server, and a kubelet newer than its API server is outside Kubernetes' version-skew policy.
 
 ```bash
 # ▶ MacBook · any folder
@@ -934,6 +934,7 @@ Then set `kubeadm_cluster_version` in `roles/kubeadm_cluster/defaults/main.yml` 
 | Node `NotReady`, `NetworkPluginNotReady` | `sudo ls /etc/cni/net.d`; `kubectl --context spark-root -n kube-system get pods -l k8s-app=cilium` | Cilium not installed or not ready (play 2 of `19.1`). `cilium-dbg status` in the agent pod |
 | CoreDNS `Pending` | `kubectl --context spark-root -n kube-system describe pod -l k8s-app=kube-dns` | No CNI yet, or the node is tainted. `taints: []` only applies at `init`; remove a taint added later with `kubectl --context spark-root taint node dgx-spark-1 node-role.kubernetes.io/control-plane-` |
 | Worker join fails (token rejected, or `couldn't validate the identity of the API Server`) | `journalctl -u kubelet` on the worker; `controlPlaneEndpoint` in the config | Token expired (30 min) or the CA/endpoint changed since. Re-run 19.1: each run on an unjoined worker creates a fresh token and hash |
+| 19.1 fails in `Install kubelet, kubeadm, kubectl`: `Packages were downgraded and -y was used without --allow-downgrades` | the run used an older `kubeadm_cluster_version` than the cluster runs (the extra variable didn't reach the play, or the role default wasn't bumped after `kubeadm upgrade apply`) | Nothing changed: apt refuses downgrades. Pass the new version (Semaphore extra variables as JSON: `{"kubeadm_cluster_version": "1.36.X"}`), or bump the role default and re-run |
 | LoadBalancer Service stays `<pending>` | `kubectl --context spark-root -n metallb-system get ipaddresspool`; quota `services.loadbalancers` in `vc-*` | Pool missing (play 2 failed on the webhook: re-run), pool exhausted, or the vCluster's root quota is spent |
 | vCluster context: `x509: certificate is valid for …` or timeout | `kubectl --context spark-root -n vc-dev-llms get svc dev-llms` | MetalLB IP differs from `exportKubeConfig.server` / `proxy.extraSANs` in the values file |
 | GPU pod: `failed to create shim … nvidia-container-runtime: not found` | `which nvidia-container-runtime` | Run Chapter 11 first, then re-run 19.1 (it re-registers the runtime) |
@@ -944,7 +945,7 @@ Then set `kubeadm_cluster_version` in `roles/kubeadm_cluster/defaults/main.yml` 
 
 - [ ] `kubectl --context spark-root get nodes`: every node `Ready`, arm64; dgx-spark-1 `Taints: <none>`.
 - [ ] `/etc/containerd/config.toml` has CRI enabled and `SystemdCgroup = true`; default runtime `nvidia` (in `config.toml` or `conf.d/99-nvidia.toml`); `sudo crictl ps` works.
-- [ ] kubelet, kubeadm, kubectl held at 1.36.5.
+- [ ] kubelet, kubeadm, kubectl held at 1.36.8.
 - [ ] A Secret reads `k8s:enc:aescbc:v1:key1:` in etcd; the audit log records its creation; `etcd-snapshot.timer` is active and `/var/lib/etcd-snapshots` has a snapshot.
 - [ ] Cilium status OK with `KubeProxyReplacement: False`; a LoadBalancer Service gets an IP from `.110–.119`.
 - [ ] `kubectl config get-contexts` shows `spark-root`, `dev-lab`, `dev-llms`, and each answers.
