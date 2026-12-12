@@ -20,7 +20,7 @@ spec:
     spec:
       containers:
         - name: webui
-          image: ghcr.io/open-webui/open-webui:v0.6.30
+          image: ghcr.io/open-webui/open-webui:v0.14.0   # was v0.6.30; back up webui.db before any upgrade (Task 5.8)
           env:
             - {name: OPENAI_API_BASE_URLS, value: "http://litellm.llm-serving:4000/v1"}
             - name: OPENAI_API_KEYS

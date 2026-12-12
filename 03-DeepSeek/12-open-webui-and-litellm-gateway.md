@@ -219,7 +219,7 @@ The online backup API, not `cp`, because a file copy taken while the app writes 
 
 - **LiteLLM + PostgreSQL:** StatefulSet `litellm-db` (`postgres:16.10-alpine`, 5 Gi PVC on `local-nvme-retain`) and Deployment `litellm` (`v1.77.5-stable`, port **4000**). The model list from §3.1 comes from the ConfigMap `litellm-config`. The first start runs database migrations.
 - **bge-m3:** a vLLM embedding server (util 0.06, 1 CPU · 9 Gi · 1 slice). The first start downloads the model into `model-cache`.
-- **Open WebUI:** StatefulSet `open-webui` (`v0.6.30`, port **8080**, 10 Gi PVC `data-open-webui-0`), with LiteLLM as its only backend.
+- **Open WebUI:** StatefulSet `open-webui` (`v0.14.0`, port **8080**, 10 Gi PVC `data-open-webui-0`), with LiteLLM as its only backend.
 - **HTTPRoutes** on `lab-gateway`: `api.lab.local` → LiteLLM, `webui.lab.local` → Open WebUI, both through Traefik on 192.168.0.115. All in `llm-serving`.
 - **Placeholder Secrets** (`sk-lab-change-me`, `change-me-…`) until Chapter 15's `vault-sync` replaces them.
 
@@ -608,6 +608,7 @@ scripts/verify.sh apps
 
 | You see | Cause | Fix |
 |---|---|---|
+| After an image upgrade `open-webui-0` stays `0/1` for minutes, logs show alembic / migration lines | First start on a newer version migrates `webui.db` (v0.13.5 moves chat messages into their own table, in batches; v0.14.0 changes the schema again) | Wait; don't delete or restart the pod mid-migration. If it fails: scale to 0, put the previous image back and restore the pre-upgrade backup (Task 5.8). A migrated database can't be read by the older version |
 | `/key/generate` says a database is required | `DATABASE_URL` unset or `litellm-db` unreachable | `kubectl --context spark-root -n llm-serving get sts litellm-db`; check the env in the pod |
 | LiteLLM CrashLoop with Prisma errors on first start | database not ready yet, or wrong password | the startupProbe allows 5 min; check the `litellm-db` Secret matches what PostgreSQL was initialised with |
 | `reasoning_content` missing through LiteLLM | `openai/` prefix used for a vLLM backend | `hosted_vllm/` for vLLM |
