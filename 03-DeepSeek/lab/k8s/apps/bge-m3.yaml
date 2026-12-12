@@ -1,6 +1,6 @@
 # Embedding server for RAG (Chapter 13): vLLM serving BAAI/bge-m3 (1024-dim,
 # multilingual, 8K context) on a small slice of the GB10. Runs next to the chat model:
-# util 0.06 ≈ 7 GiB of the ~90 GiB LLM pool, 9 Gi pod (request = limit).
+# util 0.03 ≈ 3.6 GiB of the pool, 5 Gi pod (request = limit).
 apiVersion: apps/v1
 kind: Deployment
 metadata: {name: bge-m3, namespace: llm-serving, labels: {app: bge-m3}}
@@ -18,14 +18,14 @@ spec:
           image: nvcr.io/nvidia/vllm:25.09-py3
           command: ["vllm", "serve", "BAAI/bge-m3"]
           args: ["--task=embed", "--served-model-name=bge-m3", "--host=0.0.0.0", "--port=8000",
-                 "--gpu-memory-utilization=0.06", "--max-model-len=8192", "--download-dir=/models/hf"]
+                 "--gpu-memory-utilization=0.03", "--max-model-len=8192", "--download-dir=/models/hf"]
           env: [{name: HF_HOME, value: /models/hf}, {name: HF_HUB_CACHE, value: /models/hf}]
           ports: [{name: http, containerPort: 8000}]
           startupProbe: {httpGet: {path: /health, port: http}, periodSeconds: 10, failureThreshold: 90}
           readinessProbe: {httpGet: {path: /health, port: http}, periodSeconds: 5}
           resources:
-            requests: {cpu: "1", memory: 9Gi, nvidia.com/gpu: "1"}   # request = limit (shared LLM pool)
-            limits: {memory: 9Gi, nvidia.com/gpu: "1"}
+            requests: {cpu: "1", memory: 5Gi, nvidia.com/gpu: "1"}   # request = limit (shared LLM pool)
+            limits: {memory: 5Gi, nvidia.com/gpu: "1"}
           volumeMounts: [{name: models, mountPath: /models}]
       volumes:
         - {name: models, persistentVolumeClaim: {claimName: model-cache}}
