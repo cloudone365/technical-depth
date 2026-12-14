@@ -3,10 +3,11 @@
 # hit, queue depth, KV-cache use) and an Envoy proxy in the same pod forwards the
 # request to the winner. Traefik's HTTPRoute (router-route.yaml) sends pool.lab.local here.
 #
-# Chart: oci://ghcr.io/llm-d/charts/llm-d-router-standalone (version pinned in versions.env
-# after §5 step A). The chart refuses unknown keys: if `helm install` reports one, run
-#   helm show values <chart> --version <v> | less
-# and adjust; step A prints the parts that matter.
+# Chart: config/charts/llm-d-router-standalone inside the llm-d-router repo, cloned at the
+# release tag in versions.env (LLMD_ROUTER_REF, checked with v1.1.0). Its settings sit
+# under `router:` because the chart wraps the shared `routerlib` chart (alias router).
+# The router listens on port 8081 (Service port "http"); Envoy image
+# docker.io/envoyproxy/envoy:distroless-v1.40.2 (multi-arch).
 router:
   modelServers:
     matchLabels:
@@ -16,9 +17,9 @@ router:
   proxy:
     mode: sidecar                        # Envoy inside the EPP pod (the chart's default)
     failOpen: true                       # if the EPP is restarting, forward anyway
-    resources:                           # llm-serving's quota needs request = limit on memory
-      requests: {cpu: 250m, memory: 512Mi}
-      limits: {memory: 512Mi}
+    resources:                           # chart default is 4 CPU / 8-16 Gi (sized for production);
+      requests: {cpu: 250m, memory: 512Mi}   # a 2-pod lab needs far less, and llm-serving's
+      limits: {memory: 512Mi}                # quota needs request = limit on memory
   epp:
     resources:
       requests: {cpu: 250m, memory: 1Gi}

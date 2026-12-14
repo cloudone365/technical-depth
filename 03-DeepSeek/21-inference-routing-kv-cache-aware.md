@@ -410,15 +410,15 @@ Point `pool.lab.local` at the router's Service (name and port from the output ab
 🟦 **Run**
 
 ```bash
-SVC=$(kubectl --context spark-root -n llm-serving get svc -l app.kubernetes.io/instance=qwen-router -o jsonpath='{.items[0].metadata.name}')
-PORT=$(kubectl --context spark-root -n llm-serving get svc "$SVC" -o jsonpath='{.spec.ports[0].port}')
+SVC=$(kubectl --context spark-root -n llm-serving get svc -o jsonpath='{range .items[*]}{.metadata.name}{" "}{.spec.ports[*].name}{"\n"}{end}' | awk '/^qwen-router/ && / http/ {print $1; exit}')
+PORT=$(kubectl --context spark-root -n llm-serving get svc "$SVC" -o jsonpath='{.spec.ports[?(@.name=="http")].port}')   # 8081
 echo "$SVC:$PORT"
 sed -e "s/ROUTER_SVC/$SVC/" -e "s/ROUTER_PORT/$PORT/" k8s/routing/router-route.yaml | kubectl --context spark-root apply -f -
 curl -s http://pool.lab.local/v1/models | jq -r '.data[].id'
 kubectl --context spark-root -n llm-serving logs deploy/"$SVC" --all-containers --tail=30 2>/dev/null | grep -iE 'pod|score|picked|error' | tail -10
 ```
 
-🟩 **Expected:** `qwen-pool` from `pool.lab.local`, and EPP log lines that name a picked pod per request. If the Service has several ports, use the one the chart documents for client traffic (the proxy's HTTP port, not the EPP's gRPC 9002).
+🟩 **Expected:** `qwen-pool` from `pool.lab.local`, and EPP log lines that name a picked pod per request. `echo` prints the router Service and `8081`: the chart's client port (named `http`), not the EPP's gRPC port.
 
 | Command | What it does | Why |
 |---|---|---|
