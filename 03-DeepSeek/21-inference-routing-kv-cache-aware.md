@@ -289,12 +289,17 @@ The router moved from the Kubernetes SIG project into llm-d in 2026 and its char
 # ▶ MacBook · 03-DeepSeek/lab
 source versions.env
 helm version --short
+git ls-remote --tags --refs "$LLMD_ROUTER_GIT" | awk -F/ '{print $3}' | sort -V | tail -5   # newest releases
+REF=v1.6.0                                                               # the newest line above; also write it into versions.env as LLMD_ROUTER_REF
+rm -rf "$LLMD_ROUTER_SRC" && git clone -q --depth 1 --branch "$REF" "$LLMD_ROUTER_GIT" "$LLMD_ROUTER_SRC"
+ls "$LLMD_ROUTER_SRC/config/charts"                                      # chart folders in this release
+helm dependency build "$LLMD_ROUTER_CHART" >/dev/null 2>&1 || true
 helm show chart  "$LLMD_ROUTER_CHART"                                   # name, version, appVersion
 helm show values "$LLMD_ROUTER_CHART" > /tmp/router-defaults.yaml
 grep -n -E 'matchLabels|targetPort|proxy:|mode:|failOpen|resources:|repository:|tag:|weight|prefix|queue|kv-cache' /tmp/router-defaults.yaml | head -60
 ```
 
-🟩 **Expected:** a chart named `llm-d-router-standalone` with a version (write it into `versions.env` as `LLMD_ROUTER_VERSION=`), and in the values: `router.modelServers.matchLabels`, a target port (8000 is vLLM's default), `router.proxy.mode`, `resources` for `epp` and `proxy`, the image repositories and tags, and a plugin list with prefix-cache, queue and KV-cache scorers.
+🟩 **Expected:** a few `vX.Y.Z` tags, a clone of that release, a `llm-d-router-standalone` folder in `config/charts`, the chart's `name:` and `version:`, and in the values: `router.modelServers.matchLabels`, a target port (8000 is vLLM's default), `router.proxy.mode`, `resources` for `epp` and `proxy`, the image repositories and tags, and a plugin list with prefix-cache, queue and KV-cache scorers.
 
 Then pull the two images on the Spark to prove they have arm64 builds (use the repositories and tags step A printed):
 
@@ -310,8 +315,11 @@ If a key in `router-values.yaml` is not in `/tmp/router-defaults.yaml` (the char
 
 | Command | What it does | Why |
 |---|---|---|
-| `source versions.env` | loads `LLMD_ROUTER_CHART` | one place for the chart reference |
-| `helm show chart` | prints the chart's metadata from the OCI registry | the version you pin |
+| `source versions.env` | loads `LLMD_ROUTER_GIT`, `LLMD_ROUTER_SRC` and `LLMD_ROUTER_CHART` | one place for the router's source and chart |
+| `git ls-remote --tags` | lists the router's release tags without downloading the repo | pick the newest release |
+| `git clone --depth 1 --branch "$REF"` | downloads only that release into `~/src/llm-d-router` | the chart ships inside the repo, not in a Helm registry |
+| `helm dependency build` | fetches any sub-charts the chart declares | `helm show` and `install` need them; harmless when there are none |
+| `helm show chart` | prints the chart's metadata | confirms the folder is the right chart |
 | `helm show values > /tmp/router-defaults.yaml` | saves every setting and its default | to check our values file against the real keys |
 | `grep … router-defaults.yaml` | shows only the settings this chapter touches | pool selector, port, proxy mode, resources, images, scorers |
 | `crictl pull` on the Spark | downloads each image into containerd | proves an arm64 build exists before the pod needs it |
@@ -389,7 +397,7 @@ scripts/pool-cache-stats.sh                            # after
 
 ```bash
 source versions.env
-helm upgrade --install qwen-router "$LLMD_ROUTER_CHART" --version "$LLMD_ROUTER_VERSION" \
+helm upgrade --install qwen-router "$LLMD_ROUTER_CHART" \
   --kube-context spark-root -n llm-serving -f k8s/routing/router-values.yaml
 kubectl --context spark-root -n llm-serving get pods,svc -l app.kubernetes.io/instance=qwen-router
 kubectl --context spark-root -n llm-serving get inferencepool 2>/dev/null
@@ -414,7 +422,7 @@ kubectl --context spark-root -n llm-serving logs deploy/"$SVC" --all-containers 
 
 | Command | What it does | Why |
 |---|---|---|
-| `helm upgrade --install qwen-router … -f router-values.yaml` | installs EPP + Envoy (+ InferencePool) pinned to the step A version | the cache-aware door |
+| `helm upgrade --install qwen-router … -f router-values.yaml` | installs EPP + Envoy (+ InferencePool) from the release cloned in step A | the cache-aware door |
 | `get pods,svc -l app.kubernetes.io/instance=qwen-router` | lists what the release created | finds the Service for the route |
 | `get inferencepool` | shows the pool object | confirms the selector `app=qwen-pool` |
 | `sed … router-route.yaml \| kubectl apply -f -` | fills in the Service name and port, applies the HTTPRoute | `pool.lab.local` → router |
@@ -484,7 +492,8 @@ EOF
 
 | You see | Cause | Fix |
 |---|---|---|
-| `helm show chart`: `not found` / `unauthorized` | chart reference or version changed (the router is moving fast) | search the llm-d docs for "llm-d-router-standalone"; update `LLMD_ROUTER_CHART` in `versions.env` |
+| `helm show chart`: `unable to locate any tags in provided repository` | an `oci://` chart path that isn't published (the router chart ships in the repo) | use the clone from step A; `LLMD_ROUTER_CHART` points at the local folder |
+| `helm show chart`: `path … not found` | this release keeps the chart in another folder | `ls "$LLMD_ROUTER_SRC/config/charts"` and set `LLMD_ROUTER_CHART` to the standalone folder |
 | `helm install`: `additional properties … not allowed` / `unknown field` | a key in `router-values.yaml` is spelled differently in this chart version | compare with `/tmp/router-defaults.yaml` (step A), rename the key |
 | router pod `ErrImagePull` / `exec format error` | no arm64 build of the EPP or Envoy tag | step A's `crictl pull`; pick a tag with arm64, or build the EPP from source (`Dockerfile.epp`) with `docker buildx --platform linux/arm64` on the Spark, as with llama.cpp in Chapter 20 |
 | router pod `Pending`, `exceeded quota` | `vllm` not parked, or router resources larger than the values file | `park_vllm`; check `describe quota` |
@@ -505,7 +514,7 @@ EOF
 
 ## 9. Checklist
 
-- [ ] Step A: chart version pinned in `versions.env`; EPP and Envoy images pulled on the Spark (arm64)
+- [ ] Step A: release tag pinned in `versions.env` (`LLMD_ROUTER_REF`), chart cloned; EPP and Envoy images pulled on the Spark (arm64)
 - [ ] Step B: `vllm` parked; two `qwen-pool` replicas Ready; KV cache size N recorded
 - [ ] Step C: baseline run through `rr.lab.local` saved; per-pod counters before and after
 - [ ] Step D: router installed, InferencePool selects the pool, `pool.lab.local` answers, EPP log shows picks
