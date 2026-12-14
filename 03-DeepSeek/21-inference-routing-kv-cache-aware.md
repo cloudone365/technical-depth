@@ -28,6 +28,44 @@ That only works if the request lands on **the replica that holds the cache**. A 
 | KV cache across the pool | every replica caches every user → duplicates, evictions | each replica holds its users → the pool caches about twice as much |
 | Expected effect | baseline | higher prefix-cache hit rate, lower TTFT from round 2 on |
 
+**One user, three visits.** User A sends the same 3,300-token document three times, each time with a new question at the end:
+
+```mermaid
+sequenceDiagram
+  participant A as User A
+  participant RR as Service qwen-rr (blind)
+  participant P1 as Replica 1
+  participant P2 as Replica 2
+  Note over A,P2: Round-robin
+  A->>RR: visit 1 (document + question 1)
+  RR->>P1: forwarded
+  Note over P1: cold - prefill all 3,300 tokens, keep them in KV cache
+  A->>RR: visit 2 (same document + question 2)
+  RR->>P2: forwarded
+  Note over P2: cold - prefill all 3,300 tokens AGAIN, second copy of A in the pool
+  A->>RR: visit 3
+  RR->>P1: forwarded
+  Note over P1: if A was evicted meanwhile, prefill again
+```
+
+```mermaid
+sequenceDiagram
+  participant A as User A
+  participant R as llm-d router
+  participant P1 as Replica 1
+  participant P2 as Replica 2
+  Note over A,P2: Cache-aware routing
+  A->>R: visit 1
+  R->>P1: no one has A yet, pick the least busy
+  Note over P1: prefill 3,300 tokens, keep them
+  A->>R: visit 2
+  R->>P1: P1 already holds A's prefix
+  Note over P1: reuse 3,300 cached tokens, prefill only the new question
+  A->>R: visit 3
+  R->>P1: same again
+  Note over P2: P2's cache stays free for other users
+```
+
 The experiment is built to make the difference visible: the KV cache of each replica is kept small on purpose (§3), and the benchmark sends more distinct long contexts than one replica can hold, but fewer than two can.
 
 ## 2. Architecture — HLD
@@ -53,6 +91,33 @@ flowchart LR
 
 Both doors lead to **the same two pods**, so the only variable is the routing decision. The router pod runs two containers: **Envoy** receives the request and asks the **EPP** (over Envoy's external-processing gRPC) which pod should serve it; the EPP answers from its scorers and keeps a running picture of every pod from their `/metrics` and from the prefixes it has already routed. Each benchmark run uses a fresh seed, so no run starts with warm caches from the previous one.
 
+**One request through the router, step by step.** Envoy never decides anything itself; it holds the request while the EPP looks at the prompt and the pods, then forwards it where the EPP says:
+
+```mermaid
+sequenceDiagram
+  participant C as prefix_bench.py
+  participant T as Traefik
+  participant E as Envoy (router pod)
+  participant X as EPP (router pod)
+  participant P as chosen vLLM replica
+  loop every few seconds
+    X->>P: GET /metrics (queue length, KV use)
+  end
+  C->>T: POST /v1/chat/completions (Host pool.lab.local)
+  T->>E: HTTPRoute qwen-router
+  E->>X: ext_proc - here are the headers and body
+  Note over X: hash the prompt in blocks, score each pod, pick the best
+  X->>E: send it to 10.42.x.y:8000
+  E->>P: forward the request
+  P-->>E: streamed tokens
+  E-->>T: stream
+  T-->>C: stream (first token = TTFT)
+  Note over X: remembers this prompt's blocks now live on P
+```
+
+If the EPP is down, `failOpen: true` lets Envoy forward anyway (blind), so the door keeps working without the smart part.
+
+
 ## 3. LLD · the numbers
 
 | Item | Value | Why |
@@ -69,6 +134,26 @@ Both doors lead to **the same two pods**, so the only variable is the routing de
 | Concurrency | 8 requests in flight | enough to give the queue scorer something to see |
 | Quota during the lab | `vllm` (r1-7b, 28 Gi) parked; ≈ 50 + 20 (pool) + ~2 (router) ≈ **72 of 90 Gi**, 4 of 6 slices | fits without touching `fast` / `smart` |
 
+**Why 50 users breaks round-robin but not the router.** The numbers below use N = 110K tokens per replica and 3,300 tokens per user:
+
+```mermaid
+flowchart LR
+  W["50 users x 3,300 tokens<br/>= 165K tokens of context"] --> RRq{"Round-robin"}
+  W --> RTq{"Router"}
+  RRq --> RRa["every user ends up on both replicas<br/>needs 2 x 165K = 330K"]
+  RRa --> RRb["each replica holds only 110K<br/>constant evictions, repeated prefill"]
+  RTq --> RTa["each user lives on one replica<br/>about 25 users = 82K per replica"]
+  RTa --> RTb["fits in 110K<br/>rounds 2-4 reuse the cache"]
+  classDef gpu fill:#e8f5d0,stroke:#76b900,stroke-width:2px,color:#000
+  classDef k8s fill:#dbe9ff,stroke:#1f6feb,stroke-width:2px,color:#000
+  classDef ext fill:#f6f8fa,stroke:#57606a,color:#000
+  classDef bad fill:#ffe5e5,stroke:#cf222e,color:#000
+  class RRb bad
+  class RTb gpu
+  class W ext
+  class RRq,RTq k8s
+```
+
 **How the EPP decides.** For each request it runs a scheduling profile: *filters* drop pods that can't take it, *scorers* give every remaining pod a number, a *picker* takes the highest weighted sum. The three scorers that matter here:
 
 | Scorer | Looks at | Pushes requests toward |
@@ -78,6 +163,27 @@ Both doors lead to **the same two pods**, so the only variable is the routing de
 | KV-cache utilization | how full each pod's KV cache is | the emptier pod |
 
 Prefix affinity alone would pile every request of a popular prefix onto one pod; the queue and KV scorers stop that. The weights are the chart's defaults; step A prints them. "Precise" prefix routing, which reads vLLM's KV events to know exactly what each pod still holds after evictions, is the next step up (§8).
+
+```mermaid
+flowchart LR
+  Q["request<br/>user A, round 3"] --> F["filters<br/>drop pods not Ready"]
+  F --> S1["prefix-cache scorer<br/>P1 1.0 · P2 0.0"]
+  F --> S2["queue scorer<br/>P1 0.6 · P2 0.9"]
+  F --> S3["KV-cache scorer<br/>P1 0.4 · P2 0.7"]
+  S1 -->|"x 3"| SUM["weighted sum<br/>P1 3.0 + 1.2 + 0.8 = 5.0<br/>P2 0.0 + 1.8 + 1.4 = 3.2"]
+  S2 -->|"x 2"| SUM
+  S3 -->|"x 2"| SUM
+  SUM --> PK["picker: highest wins<br/>to P1"]
+  classDef gpu fill:#e8f5d0,stroke:#76b900,stroke-width:2px,color:#000
+  classDef k8s fill:#dbe9ff,stroke:#1f6feb,stroke-width:2px,color:#000
+  classDef ext fill:#f6f8fa,stroke:#57606a,color:#000
+  classDef bad fill:#ffe5e5,stroke:#cf222e,color:#000
+  class Q ext
+  class F,S1,S2,S3,SUM k8s
+  class PK gpu
+```
+
+The numbers are an illustration (1.0 = best): P1 is busier, but holds user A's prefix, and the prefix weight wins. If P1's queue grew long enough, the queue and KV scores would outweigh the prefix score and the request would go to P2, which is how the router avoids piling everyone onto one replica.
 
 ## 4. Integrations
 
@@ -89,6 +195,23 @@ Prefix affinity alone would pile every request of a popular prefix onto one pod;
 ## 5. Lab
 
 All commands run on the MacBook in `03-DeepSeek/lab` with the venv active (`source ~/.venvs/deepseek-lab/bin/activate`), unless the prompt says otherwise.
+
+```mermaid
+flowchart LR
+  A["A · scout<br/>chart, values, arm64 images"] --> B["B · park vllm<br/>start 2-replica pool<br/>read KV size N"]
+  B --> C["C · baseline<br/>bench via rr.lab.local"]
+  C --> D["D · install router<br/>route pool.lab.local"]
+  D --> E["E · same bench<br/>via pool.lab.local"]
+  E --> T["compare table"]
+  T --> F["F · uninstall, delete pool<br/>resume vllm"]
+  classDef gpu fill:#e8f5d0,stroke:#76b900,stroke-width:2px,color:#000
+  classDef k8s fill:#dbe9ff,stroke:#1f6feb,stroke-width:2px,color:#000
+  classDef ext fill:#f6f8fa,stroke:#57606a,color:#000
+  classDef bad fill:#ffe5e5,stroke:#cf222e,color:#000
+  class A,F ext
+  class B,D k8s
+  class C,E,T gpu
+```
 
 ### Step A · Scout the router chart and its images
 
