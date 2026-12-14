@@ -198,7 +198,7 @@ Both new doors lead to the same two replicas: dotted arrows are the Service's bl
 | Users | ≈ **1.5 × KV tokens per replica ÷ prompt tokens** (≈ 45–55) | too many for one replica's cache, few enough for two |
 | Rounds | 4: round 1 cold everywhere, rounds 2–4 show the routing | |
 | Concurrency | 8 requests in flight | enough to give the queue scorer something to see |
-| Quota during the lab | `vllm` (r1-7b, 28 Gi) parked; ≈ 50 + 20 (pool) + ~2 (router) ≈ **72 of 90 Gi**, 4 of 6 slices | fits without touching `fast` / `smart` |
+| Quota during the lab | `vllm` (r1-7b, 28 Gi) parked; ≈ 50 + 20 (pool) + 2.5 (router) ≈ **73 of 90 Gi**, 4 of 6 slices | fits without touching `fast` / `smart` |
 
 **Why 50 users breaks round-robin but not the router.** The numbers below use N = 110K tokens per replica and 3,300 tokens per user:
 
@@ -301,12 +301,12 @@ grep -n -E 'matchLabels|targetPort|proxy:|mode:|failOpen|resources:|repository:|
 
 🟩 **Expected:** a few `vX.Y.Z` tags, a clone of that release, a `llm-d-router-standalone` folder in `config/charts`, the chart's `name:` and `version:`, and in the values: `router.modelServers.matchLabels`, a target port (8000 is vLLM's default), `router.proxy.mode`, `resources` for `epp` and `proxy`, the image repositories and tags, and a plugin list with prefix-cache, queue and KV-cache scorers.
 
-Then pull the two images on the Spark to prove they have arm64 builds (use the repositories and tags step A printed):
+Then pull the two images on the Spark to prove they have arm64 builds. These are the ones `router-values.yaml` uses for v1.1.0 (the EPP's chart default is the moving tag `main`, so the values pin the release tag; the EPP and Envoy defaults live in the `routerlib` sub-chart: `helm show values "$LLMD_ROUTER_SRC/config/charts/routerlib"`):
 
 🟦 **Run**
 
 ```bash
-ssh -t dgx-spark-1 'sudo crictl pull <epp-repository>:<epp-tag> && sudo crictl pull <envoy-repository>:<envoy-tag>'
+ssh -t dgx-spark-1 'sudo crictl pull ghcr.io/llm-d/llm-d-router-endpoint-picker:v1.1.0 && sudo crictl pull docker.io/envoyproxy/envoy:distroless-v1.40.2'
 ```
 
 🟩 **Expected:** `Image is up to date for sha256:…` for both. `no match for platform in manifest` means that tag has no arm64 build: pick the newest tag that has one, or see §7.

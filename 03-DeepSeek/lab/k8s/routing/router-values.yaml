@@ -7,11 +7,13 @@
 # release tag in versions.env (LLMD_ROUTER_REF, checked with v1.1.0). Its settings sit
 # under `router:` because the chart wraps the shared `routerlib` chart (alias router).
 # The router listens on port 8081 (Service port "http"); Envoy image
-# docker.io/envoyproxy/envoy:distroless-v1.40.2 (multi-arch).
+# docker.io/envoyproxy/envoy:distroless-v1.40.2 (multi-arch). EPP defaults (image tag, size)
+# live in the routerlib sub-chart: helm show values $LLMD_ROUTER_SRC/config/charts/routerlib
 router:
   modelServers:
     matchLabels:
       app: qwen-pool                     # the pods in qwen-pool.yaml
+    targetPorts: [{number: 8000}]        # vLLM's port (also the chart default)
   inferencePool:
     create: true                         # an InferencePool object describing the pool
   proxy:
@@ -21,6 +23,11 @@ router:
       requests: {cpu: 250m, memory: 512Mi}   # a 2-pod lab needs far less, and llm-serving's
       limits: {memory: 512Mi}                # quota needs request = limit on memory
   epp:
-    resources:
-      requests: {cpu: 250m, memory: 1Gi}
-      limits: {memory: 1Gi}
+    image:                                 # chart default is tag "main" (moves with every commit)
+      registry: ghcr.io/llm-d
+      repository: llm-d-router-endpoint-picker
+      tag: v1.1.0                          # same release as LLMD_ROUTER_REF; step A pulls it on the Spark
+      pullPolicy: IfNotPresent
+    resources:                             # chart default is 8 CPU / 8-16 Gi (production)
+      requests: {cpu: 500m, memory: 2Gi}
+      limits: {memory: 2Gi}
