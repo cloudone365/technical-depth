@@ -118,6 +118,72 @@ sequenceDiagram
 If the EPP is down, `failOpen: true` lets Envoy forward anyway (blind), so the door keeps working without the smart part.
 
 
+### The cluster before and during the lab
+
+**Before** — `llm-serving` as it runs every day:
+
+```mermaid
+flowchart TB
+  T["Traefik · lab-gateway (namespace ingress)<br/>api.lab.local · webui.lab.local · 192.168.0.115"]
+  subgraph NS1["Namespace llm-serving"]
+    direction TB
+    W["open-webui<br/>chat site"] --> L["litellm<br/>gateway, aliases"]
+    L --> VN["vllm-next<br/>fast / smart"]
+    L --> V["vllm<br/>reasoning-fast"]
+    L --> B["bge-m3<br/>embeddings"]
+  end
+  T --> W
+  T --> L
+  classDef gpu fill:#e8f5d0,stroke:#76b900,stroke-width:2px,color:#000
+  classDef k8s fill:#dbe9ff,stroke:#1f6feb,stroke-width:2px,color:#000
+  classDef ext fill:#f6f8fa,stroke:#57606a,color:#000
+  classDef new fill:#fae3d9,stroke:#d85a30,stroke-width:2px,color:#000
+  classDef off fill:#ffffff,stroke:#8c959f,stroke-dasharray:5 4,color:#57606a
+  class T ext
+  class W,L k8s
+  class VN,V,B gpu
+```
+
+**During steps B–E** — new objects in orange, `vllm` parked; everything else unchanged:
+
+```mermaid
+flowchart TB
+  T["Traefik · lab-gateway (namespace ingress)<br/>api · webui · rr · pool .lab.local"]
+  subgraph NS2["Namespace llm-serving"]
+    direction TB
+    W["open-webui<br/>chat site"] --> L["litellm<br/>gateway"]
+    L --> VN["vllm-next<br/>fast / smart"]
+    L --> B["bge-m3<br/>embeddings"]
+    V["vllm (r1-7b) parked<br/>0 replicas, frees 28 Gi"]
+    RR["Service qwen-rr<br/>blind spread"]
+    R["router pod<br/>Envoy + EPP"]
+    subgraph IP["InferencePool · app=qwen-pool"]
+      P1["qwen-pool 1<br/>Qwen2.5-1.5B"]
+      P2["qwen-pool 2<br/>Qwen2.5-1.5B"]
+    end
+    RR -.-> P1
+    RR -.-> P2
+    R ==> P1
+    R ==> P2
+  end
+  T --> W
+  T --> L
+  T -->|"rr.lab.local"| RR
+  T -->|"pool.lab.local"| R
+  classDef gpu fill:#e8f5d0,stroke:#76b900,stroke-width:2px,color:#000
+  classDef k8s fill:#dbe9ff,stroke:#1f6feb,stroke-width:2px,color:#000
+  classDef ext fill:#f6f8fa,stroke:#57606a,color:#000
+  classDef new fill:#fae3d9,stroke:#d85a30,stroke-width:2px,color:#000
+  classDef off fill:#ffffff,stroke:#8c959f,stroke-dasharray:5 4,color:#57606a
+  class T ext
+  class W,L k8s
+  class VN,B gpu
+  class RR,R,P1,P2 new
+  class V off
+```
+
+Both new doors lead to the same two replicas: dotted arrows are the Service's blind spread, thick arrows the EPP's choices. `fast` / `smart` keep working through LiteLLM the whole time, and step F returns the namespace to the first picture.
+
 ## 3. LLD · the numbers
 
 | Item | Value | Why |
