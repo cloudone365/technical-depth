@@ -1,6 +1,6 @@
 # Chapter 07 · Alternative Engines: SGLang, llama.cpp & TensorRT-LLM
 
-> **03-DeepSeek · Part III — Serving · Chapter 07 of 20** · ← [Chapter 06 · Serving DeepSeek with vLLM](06-vllm-serving.md) · [All chapters](00-deepseek-step-by-step-guide.md) · [Chapter 08 · Kubernetes deployment, weight caching & streaming](08-kubernetes-deployment-storage-and-streaming.md) →
+> **03-DeepSeek · Part III — Serving · Chapter 07 of 21** · ← [Chapter 06 · Serving DeepSeek with vLLM](06-vllm-serving.md) · [All chapters](00-deepseek-step-by-step-guide.md) · [Chapter 08 · Kubernetes deployment, weight caching & streaming](08-kubernetes-deployment-storage-and-streaming.md) →
 
 | | |
 |---|---|

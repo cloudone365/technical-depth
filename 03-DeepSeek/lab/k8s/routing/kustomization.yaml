@@ -1,0 +1,7 @@
+# Chapter 21 · inference routing. The model pool and its round-robin baseline.
+# The llm-d router itself is a Helm release (router-values.yaml), and its route
+# (router-route.yaml) is applied after the router's Service name is known (§5 step D).
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - qwen-pool.yaml

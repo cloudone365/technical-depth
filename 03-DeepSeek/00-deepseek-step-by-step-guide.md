@@ -1,6 +1,6 @@
 # Chapter 00 · DeepSeek Step-by-Step Guide
 
-> **03-DeepSeek · Chapter 00 of 20** · Start here · [Module overview](README.md) · [Chapter 01 · DeepSeek architecture: MLA, DeepSeekMoE & MTP](01-deepseek-architecture-mla-moe-mtp.md) →
+> **03-DeepSeek · Chapter 00 of 21** · Start here · [Module overview](README.md) · [Chapter 01 · DeepSeek architecture: MLA, DeepSeekMoE & MTP](01-deepseek-architecture-mla-moe-mtp.md) →
 
 This page is the build order for the whole module. Each section below is one chapter: it links the document that explains it, says what to run, and how you know the chapter is done. A section carries its document's chapter number: Chapter 13 is `13-….md`. The commands here are the key ones from each chapter's lab; the chapter has the full task list, the expected output and the troubleshooting table.
 
@@ -138,6 +138,7 @@ Times are rough working times on one Spark, not counting reading or first-time d
 | ☐ | 19 | [Hands-on workbook](19-hands-on-workbook.md) | 30 exercises, the release gate, the capstone | 3–5 days | Capstone report saved |
 | | **Part VIII** | **Going faster** | | | |
 | ☐ | 20 | [The fast lane](20-fast-lane-more-tokens-per-second.md) | MoE + 4-bit on llama.cpp (74.6 tok/s), a 120B alone (optional), a newer vLLM with NVFP4 + MTP as `vllm-next` (72 / 516 tok/s; `fast` and `smart` aliases) | 1 + 1.5 + 2 h | One table, your numbers, engines compared with the same sweep |
+| ☐ | 21 | [Inference routing](21-inference-routing-kv-cache-aware.md) | 2-replica pool, round-robin vs llm-d router (prefix / queue / KV scorers), `prefix_bench.py` + `pool-cache-stats.sh` | 2–3 h | TTFT and hit-rate table, round-robin vs router |
 
 ## Overview
 
@@ -797,3 +798,16 @@ pkill -f 'port-forward svc/llama-gptoss'
 ```
 
 ✅ **Done when** the §3 table of Chapter 20 holds your numbers for every engine you ran, `fast` answers through LiteLLM and Open WebUI, and the lab is back to r1-7b + quota 90 Gi after each step.
+
+## Chapter 21 · Inference routing → [document](21-inference-routing-kv-cache-aware.md)
+
+A Service spreads requests blindly, so a returning user often lands on the replica without their prefix in cache and pays the full prefill again. The llm-d router's Endpoint Picker scores each replica per request (prefix-cache affinity, queue, KV use) and Envoy forwards to the winner. Two replicas of Qwen2.5-1.5B with deliberately small KV caches, one benchmark through both doors:
+
+```bash
+# ▶ MacBook · 03-DeepSeek/lab   (vllm parked, k8s/routing applied, router installed: chapter §5 B–D)
+python3 tools/prefix_bench.py --url http://rr.lab.local   --users 50 --rounds 4 --concurrency 8 --out results/routing-rr.json
+python3 tools/prefix_bench.py --url http://pool.lab.local --users 50 --rounds 4 --concurrency 8 --out results/routing-llmd.json
+scripts/pool-cache-stats.sh
+```
+
+✅ **Done when** the Chapter 21 §5 E table holds both runs, the EPP log shows picked pods, and the lab is back to r1-7b + `fast` / `smart`.

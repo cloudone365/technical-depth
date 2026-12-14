@@ -1,6 +1,6 @@
 # Chapter 06 · Serving DeepSeek with vLLM
 
-> **03-DeepSeek · Part III — Serving · Chapter 06 of 20** · ← [Chapter 05 · Model catalog & memory math](05-model-catalog-and-memory-math.md) · [All chapters](00-deepseek-step-by-step-guide.md) · [Chapter 07 · Alternative engines](07-alternative-engines-sglang-llamacpp-trtllm.md) →
+> **03-DeepSeek · Part III — Serving · Chapter 06 of 21** · ← [Chapter 05 · Model catalog & memory math](05-model-catalog-and-memory-math.md) · [All chapters](00-deepseek-step-by-step-guide.md) · [Chapter 07 · Alternative engines](07-alternative-engines-sglang-llamacpp-trtllm.md) →
 
 | | |
 |---|---|

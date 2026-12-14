@@ -1,0 +1,87 @@
+# Chapter 21 · the model pool that the router chooses between.
+# Two identical vLLM replicas of a small model, so the experiment is about ROUTING, not
+# the model. Apply with: kubectl --context spark-root apply -k k8s/routing
+#
+# Memory (both walls must hold; park the r1-7b `vllm` first, Chapter 21 §5 step B):
+#   vLLM:  util 0.07 x ~121.7 GiB = ~8.5 GiB each: weights ~2.9 GiB (1.5B BF16),
+#          ~2 GiB activations/CUDA graphs, the rest KV cache (~28 KB per token, ~110K tokens;
+#          the exact number is in the log line "GPU KV cache size").
+#          Sum of util with vllm-next 0.30 + bge-m3 0.03 + 2 x 0.07 = 0.47 (<= 0.72).
+#   quota: request = limit 10 Gi each; with vllm parked: ~50 + 20 + router ~2 = ~72 of 90 Gi.
+#
+# The KV cache is kept deliberately small: the benchmark sends more distinct long contexts
+# than ONE replica can hold, but fewer than TWO can. Round-robin makes both replicas cache
+# everything (and evict); a prefix-aware router gives each replica half (and keeps it).
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: qwen-pool
+  namespace: llm-serving
+  labels: {app: qwen-pool, chapter: "21"}
+spec:
+  replicas: 2
+  strategy: {type: Recreate}
+  selector: {matchLabels: {app: qwen-pool}}
+  template:
+    metadata:
+      labels: {app: qwen-pool, chapter: "21"}
+    spec:
+      priorityClassName: spark-serving
+      terminationGracePeriodSeconds: 60
+      enableServiceLinks: false
+      containers:
+        - name: vllm
+          image: nvcr.io/nvidia/vllm:26.09-py3        # = VLLM_NEXT_IMAGE (vLLM 0.29), already on the node
+          command: ["vllm", "serve"]
+          args:
+            - Qwen/Qwen2.5-1.5B-Instruct
+            - --served-model-name=qwen-pool
+            - --host=0.0.0.0
+            - --port=8000
+            - --gpu-memory-utilization=0.07
+            - --max-model-len=8192
+            - --max-num-seqs=32
+            - --enable-prefix-caching                 # on by default in vLLM V1; explicit for the reader
+            - --download-dir=/models/hf
+          env:
+            - {name: HF_HOME, value: /models/hf}
+            - {name: HF_HUB_CACHE, value: /models/hf}
+            - {name: VLLM_CACHE_ROOT, value: /models/hf/vllm-cache}   # compiled graphs survive restarts (Ch 20)
+            - name: HF_TOKEN
+              valueFrom: {secretKeyRef: {name: hf-token, key: token, optional: true}}
+          ports: [{name: http, containerPort: 8000}]
+          startupProbe: {httpGet: {path: /health, port: http}, periodSeconds: 10, failureThreshold: 90}
+          readinessProbe: {httpGet: {path: /health, port: http}, periodSeconds: 5}
+          resources:
+            requests: {cpu: "1", memory: 10Gi, nvidia.com/gpu: "1"}   # request = limit (shared LLM pool)
+            limits: {memory: 10Gi, nvidia.com/gpu: "1"}
+          volumeMounts:
+            - {name: models, mountPath: /models}
+            - {name: shm, mountPath: /dev/shm}
+      volumes:
+        - name: models
+          persistentVolumeClaim: {claimName: model-cache}
+        - name: shm
+          emptyDir: {medium: Memory, sizeLimit: 2Gi}
+---
+# Baseline: a plain Service. Cilium spreads connections over the two pods with no idea
+# what is in their caches; this is what "round-robin" means in the measurements.
+apiVersion: v1
+kind: Service
+metadata:
+  name: qwen-rr
+  namespace: llm-serving
+  labels: {app: qwen-pool, chapter: "21"}
+spec:
+  selector: {app: qwen-pool}
+  ports: [{name: http, port: 8000, targetPort: http}]
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata: {name: qwen-rr, namespace: llm-serving, labels: {chapter: "21"}}
+spec:
+  parentRefs: [{name: lab-gateway, namespace: ingress}]
+  hostnames: ["rr.lab.local"]
+  rules:
+    - timeouts: {request: 300s}
+      backendRefs: [{name: qwen-rr, port: 8000}]

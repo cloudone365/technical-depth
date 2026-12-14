@@ -33,7 +33,7 @@ echo "== overlays in sync";    python3 scripts/gen_overlays.py --check
 echo "== budgets: request = limit, serving-budget, training window, catalog sets"
 python3 tests/budget_check.py | tail -3
 echo "== kustomize + kubeconform"
-for d in . k8s/models/* k8s/spec-decode/* k8s/long-context/* k8s/lora/* k8s/multi/* k8s/upgrade/* k8s/serving k8s/sglang/* k8s/apps observability breakfix/*; do "$KUBECTL" kustomize "$d" | kc -; done
+for d in . k8s/models/* k8s/spec-decode/* k8s/long-context/* k8s/lora/* k8s/multi/* k8s/upgrade/* k8s/routing k8s/serving k8s/sglang/* k8s/apps observability breakfix/*; do "$KUBECTL" kustomize "$d" | kc -; done
 for f in k8s/jobs/*.yaml k8s/ops/*.yaml k8s/trtllm/*.yaml k8s/llamacpp/*.yaml k8s/multinode/*.yaml k8s/autoscale/*.yaml k8s/kserve/*.yaml k8s/rl/*.yaml gitops/*.yaml; do kc "$f"; done
 echo "== promtool";            promtool check rules <(python3 -c "
 import yaml
@@ -157,12 +157,12 @@ if [[ "${API:-0}" == 1 ]]; then
   "${KR[@]}" apply -k "$M/00-platform" >/dev/null
   "${KR[@]}" apply -f k8s/multinode/namespace.yaml >/dev/null
   "${KR[@]}" apply --dry-run=server -k . >/dev/null
-  for d in k8s/models/* k8s/spec-decode/* k8s/long-context/* k8s/lora/* k8s/multi/* k8s/serving k8s/sglang/* k8s/apps observability; do "${KR[@]}" apply --dry-run=server -k "$d" >/dev/null; done
+  for d in k8s/models/* k8s/spec-decode/* k8s/long-context/* k8s/lora/* k8s/multi/* k8s/routing k8s/serving k8s/sglang/* k8s/apps observability; do "${KR[@]}" apply --dry-run=server -k "$d" >/dev/null; done
   for f in k8s/jobs/*.yaml k8s/ops/*.yaml k8s/trtllm/*.yaml k8s/llamacpp/*.yaml k8s/multinode/*.yaml k8s/autoscale/*.yaml k8s/rl/*.yaml; do "${KR[@]}" apply --dry-run=server -f "$f" >/dev/null; done
   echo "== pod templates vs PSA / CEL policies / quotas: serving, everyday quotas (serving-budget 8 CPU · 90 Gi)"
   "${KR[@]}" apply -k "$M/10-tenancy" >/dev/null
   "${KR[@]}" apply -k "$M/20-scheduling" >/dev/null
-  python3 "$K8S_LAB/tests/pod_template_check.py" k8s/models/* k8s/spec-decode/* k8s/long-context/* k8s/lora/* k8s/multi/* \
+  python3 "$K8S_LAB/tests/pod_template_check.py" k8s/models/* k8s/spec-decode/* k8s/long-context/* k8s/lora/* k8s/multi/* k8s/routing \
     k8s/serving k8s/sglang/* k8s/apps k8s/ops/*.yaml k8s/trtllm/*.yaml k8s/llamacpp/*.yaml k8s/multinode/lws-vllm-70b.yaml "${SERVE_JOBS[@]}"
   echo "== pod templates: training jobs, training window (batch-budget / spark-cq 8 CPU · 80 Gi)"
   "${KR[@]}" apply -k "$M/training-window" >/dev/null

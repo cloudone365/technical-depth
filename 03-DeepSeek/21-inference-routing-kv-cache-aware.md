@@ -1,0 +1,325 @@
+# Chapter 21 · Inference Routing: Send Each Request to the Replica That Already Knows It
+
+> **03-DeepSeek · Part VIII — Going faster · Chapter 21 of 21** · ← [Chapter 20 · The fast lane](20-fast-lane-more-tokens-per-second.md) · [All chapters](00-deepseek-step-by-step-guide.md)
+
+| | |
+|---|---|
+| **You will build** | Two identical vLLM replicas of a small model behind two front doors: `rr.lab.local`, a plain Kubernetes Service that spreads requests blindly (the baseline), and `pool.lab.local`, the **llm-d router**: an Endpoint Picker (EPP) that scores every replica for each request (prefix-cache hit, queue, KV-cache use) and an Envoy proxy that forwards to the winner. A benchmark with many users, each repeating a long private context, shows what the router buys: fewer prefills, lower time to first token (TTFT), higher prefix-cache hit rate |
+| **Hardware** | dgx-spark-1 |
+| **Time** | 2–3 h (most of it the first model download and the two benchmark runs) |
+| **Risk** | Low. New objects only, all labelled `chapter: "21"`; `reasoning-fast` (the r1-7b `vllm`) is parked for the duration and resumed at the end. `fast` / `smart` stay up |
+| **Clusters** | `spark-root`, namespace `llm-serving` |
+| **Lab files** | [`k8s/routing/qwen-pool.yaml`](lab/k8s/routing/qwen-pool.yaml) (pool, baseline Service, `rr.lab.local`), [`k8s/routing/router-values.yaml`](lab/k8s/routing/router-values.yaml), [`k8s/routing/router-route.yaml`](lab/k8s/routing/router-route.yaml) (`pool.lab.local`), [`tools/prefix_bench.py`](lab/tools/prefix_bench.py), [`scripts/pool-cache-stats.sh`](lab/scripts/pool-cache-stats.sh), [`versions.env`](lab/versions.env) (`LLMD_ROUTER_*`) |
+
+Prerequisites: [Chapter 20](20-fast-lane-more-tokens-per-second.md) (the 26.09 vLLM image is on the node, `VLLM_CACHE_ROOT` pattern), [Chapter 07 §5](07-alternative-engines-sglang-llamacpp-trtllm.md) (`park_vllm` / `resume_vllm`), [Chapter 12](12-open-webui-and-litellm-gateway.md) (Traefik's `lab-gateway`, `/etc/hosts` entries for `*.lab.local`). Helm on the MacBook (`brew install helm`).
+
+---
+
+## 1. Why this matters
+
+Every request to an LLM starts with **prefill**: the model reads the whole prompt and writes a key and a value per token into its KV cache. For a chat with a long history, a RAG answer over a document or an agent with a 10K-token system prompt, prefill is most of the wait before the first token. vLLM keeps finished KV blocks and reuses them when a new prompt starts with the same tokens (**automatic prefix caching**), so a returning user can skip most of the prefill.
+
+That only works if the request lands on **the replica that holds the cache**. A Kubernetes Service has no idea what is in each pod's memory: with two replicas, a user's second request has a 50 % chance of landing on the cold one, which then computes the same prefix again and stores a second copy, evicting something else. With N replicas, it gets worse. This is the core of what inference platforms (llm-d, NVIDIA Dynamo, GKE Inference Gateway, Red Hat AI) sell as "KV-cache-aware routing", and it is the skill job posts now name as *KV caching, prefill/decode disaggregation, inference gateways*.
+
+| | Round-robin Service (`rr.lab.local`) | llm-d router (`pool.lab.local`) |
+|---|---|---|
+| What picks the replica | Cilium, per connection, blind | the EPP, per request, from each replica's state |
+| A user's second request | either replica; on the cold one, full prefill again | the replica that served the first (prefix-cache scorer), unless it is overloaded (queue scorer) |
+| KV cache across the pool | every replica caches every user → duplicates, evictions | each replica holds its users → the pool caches about twice as much |
+| Expected effect | baseline | higher prefix-cache hit rate, lower TTFT from round 2 on |
+
+The experiment is built to make the difference visible: the KV cache of each replica is kept small on purpose (§3), and the benchmark sends more distinct long contexts than one replica can hold, but fewer than two can.
+
+## 2. Architecture — HLD
+
+```mermaid
+flowchart LR
+  M["MacBook<br/>tools/prefix_bench.py"] --> T["Traefik · lab-gateway<br/>192.168.0.115"]
+  T -->|"rr.lab.local<br/>HTTPRoute qwen-rr"| S["Service qwen-rr<br/>(Cilium: blind spread)"]
+  T -->|"pool.lab.local<br/>HTTPRoute qwen-router"| R["llm-d router pod<br/>Envoy + Endpoint Picker"]
+  S --> P1["qwen-pool replica 1<br/>vLLM 0.29 · Qwen2.5-1.5B<br/>util 0.07 · KV ~110K tokens"]
+  S --> P2["qwen-pool replica 2<br/>same"]
+  R -->|"best score"| P1
+  R -->|"best score"| P2
+  R -.->|"/metrics: queue, KV use"| P1
+  R -.-> P2
+  classDef gpu fill:#e8f5d0,stroke:#76b900,stroke-width:2px,color:#000
+  classDef k8s fill:#dbe9ff,stroke:#1f6feb,stroke-width:2px,color:#000
+  classDef ext fill:#f6f8fa,stroke:#57606a,color:#000
+  class P1,P2 gpu
+  class T,S,R k8s
+  class M ext
+```
+
+Both doors lead to **the same two pods**, so the only variable is the routing decision. The router pod runs two containers: **Envoy** receives the request and asks the **EPP** (over Envoy's external-processing gRPC) which pod should serve it; the EPP answers from its scorers and keeps a running picture of every pod from their `/metrics` and from the prefixes it has already routed. Each benchmark run uses a fresh seed, so no run starts with warm caches from the previous one.
+
+## 3. LLD · the numbers
+
+| Item | Value | Why |
+|---|---|---|
+| Model | `Qwen/Qwen2.5-1.5B-Instruct`, BF16, served as `qwen-pool` | small enough for two replicas next to `vllm-next`; ~3 GB download |
+| Engine | `nvcr.io/nvidia/vllm:26.09-py3` (vLLM 0.29) | already on the node (Chapter 20); prefix caching on by default in vLLM V1 |
+| Replicas | 2, each 1 CPU · 10 Gi (request = limit) · 1 slice | the smallest pool where routing matters |
+| `--gpu-memory-utilization` | 0.07 each (~8.5 GiB) | Σ util with `vllm-next` 0.30 + bge-m3 0.03 + 2 × 0.07 = **0.47** ≤ 0.72 |
+| KV per token | 2 × 28 layers × 2 KV heads × 128 dims × 2 bytes = **28,672 B** | Qwen2.5-1.5B is GQA with only 2 KV heads |
+| KV cache per replica | ~3 GiB ≈ **110K tokens** (read the real number in step B) | deliberately small, so placement decides hit or miss |
+| Benchmark context | `--context-words 2500` ≈ 3–4K tokens per user (the tool prints the real figure) | a long document or chat history |
+| Users | ≈ **1.5 × KV tokens per replica ÷ prompt tokens** (≈ 45–55) | too many for one replica's cache, few enough for two |
+| Rounds | 4: round 1 cold everywhere, rounds 2–4 show the routing | |
+| Concurrency | 8 requests in flight | enough to give the queue scorer something to see |
+| Quota during the lab | `vllm` (r1-7b, 28 Gi) parked; ≈ 50 + 20 (pool) + ~2 (router) ≈ **72 of 90 Gi**, 4 of 6 slices | fits without touching `fast` / `smart` |
+
+**How the EPP decides.** For each request it runs a scheduling profile: *filters* drop pods that can't take it, *scorers* give every remaining pod a number, a *picker* takes the highest weighted sum. The three scorers that matter here:
+
+| Scorer | Looks at | Pushes requests toward |
+|---|---|---|
+| prefix-cache | which pod already received the longest matching prefix of this prompt (the EPP tracks prompt blocks it has routed) | the pod with the warm cache |
+| queue | `vllm:num_requests_waiting` from each pod | the pod with the shortest queue |
+| KV-cache utilization | how full each pod's KV cache is | the emptier pod |
+
+Prefix affinity alone would pile every request of a popular prefix onto one pod; the queue and KV scorers stop that. The weights are the chart's defaults; step A prints them. "Precise" prefix routing, which reads vLLM's KV events to know exactly what each pod still holds after evictions, is the next step up (§8).
+
+## 4. Integrations
+
+- **Traefik (`lab-gateway`)** carries both hostnames as ordinary HTTPRoutes; Traefik itself does not need to understand inference routing, because in standalone mode the router is just another backend Service. The llm-serving NetworkPolicy already admits traffic from the `ingress` namespace.
+- **Quota and memory walls** (Chapter 05): every new container has request = limit; the router's values set its EPP and proxy memory explicitly, so the LimitRange default (512 Mi) does not apply silently.
+- **LiteLLM** is not involved; this chapter measures the routing layer underneath it. Putting LiteLLM in front of `pool.lab.local` later (an alias with `api_base: http://pool.lab.local/v1`) works like any other engine.
+- **Prometheus** (Chapter 16): both vLLM pods expose `vllm:prefix_cache_queries_total` / `vllm:prefix_cache_hits_total`; `scripts/pool-cache-stats.sh` reads them per pod without Prometheus.
+
+## 5. Lab
+
+All commands run on the MacBook in `03-DeepSeek/lab` with the venv active (`source ~/.venvs/deepseek-lab/bin/activate`), unless the prompt says otherwise.
+
+### Step A · Scout the router chart and its images
+
+The router moved from the Kubernetes SIG project into llm-d in 2026 and its chart is still young: **check before you install**. This step pins a version and confirms the images run on the Spark's arm64 CPU, the same discipline as Chapter 20 step 3 A.
+
+🟦 **Run**
+
+```bash
+# ▶ MacBook · 03-DeepSeek/lab
+source versions.env
+helm version --short
+helm show chart  "$LLMD_ROUTER_CHART"                                   # name, version, appVersion
+helm show values "$LLMD_ROUTER_CHART" > /tmp/router-defaults.yaml
+grep -n -E 'matchLabels|targetPort|proxy:|mode:|failOpen|resources:|repository:|tag:|weight|prefix|queue|kv-cache' /tmp/router-defaults.yaml | head -60
+```
+
+🟩 **Expected:** a chart named `llm-d-router-standalone` with a version (write it into `versions.env` as `LLMD_ROUTER_VERSION=`), and in the values: `router.modelServers.matchLabels`, a target port (8000 is vLLM's default), `router.proxy.mode`, `resources` for `epp` and `proxy`, the image repositories and tags, and a plugin list with prefix-cache, queue and KV-cache scorers.
+
+Then pull the two images on the Spark to prove they have arm64 builds (use the repositories and tags step A printed):
+
+🟦 **Run**
+
+```bash
+ssh -t dgx-spark-1 'sudo crictl pull <epp-repository>:<epp-tag> && sudo crictl pull <envoy-repository>:<envoy-tag>'
+```
+
+🟩 **Expected:** `Image is up to date for sha256:…` for both. `no match for platform in manifest` means that tag has no arm64 build: pick the newest tag that has one, or see §7.
+
+If a key in `router-values.yaml` is not in `/tmp/router-defaults.yaml` (the chart refuses unknown keys), rename it to the chart's spelling before step D.
+
+| Command | What it does | Why |
+|---|---|---|
+| `source versions.env` | loads `LLMD_ROUTER_CHART` | one place for the chart reference |
+| `helm show chart` | prints the chart's metadata from the OCI registry | the version you pin |
+| `helm show values > /tmp/router-defaults.yaml` | saves every setting and its default | to check our values file against the real keys |
+| `grep … router-defaults.yaml` | shows only the settings this chapter touches | pool selector, port, proxy mode, resources, images, scorers |
+| `crictl pull` on the Spark | downloads each image into containerd | proves an arm64 build exists before the pod needs it |
+
+### Step B · Park r1-7b and start the model pool
+
+🟦 **Run**
+
+```bash
+# ▶ MacBook · 03-DeepSeek/lab   (park_vllm / resume_vllm: Chapter 07 §5; define them in this terminal first)
+park_vllm
+kubectl --context spark-root apply -k k8s/routing
+kubectl --context spark-root -n llm-serving rollout status deploy/qwen-pool --timeout=20m
+kubectl --context spark-root -n llm-serving get pods -l app=qwen-pool -o wide
+for p in $(kubectl --context spark-root -n llm-serving get pods -l app=qwen-pool -o name); do
+  kubectl --context spark-root -n llm-serving logs "$p" | grep -E 'GPU KV cache size|Maximum concurrency' | tail -2
+done
+kubectl --context spark-root -n llm-serving describe quota serving-budget | grep -E 'memory|gpu'
+```
+
+🟩 **Expected:** `vllm parked`; two `qwen-pool` pods `1/1 Running` after a few minutes (the first start downloads ~3 GB and compiles once); each log shows `GPU KV cache size: N tokens` with N ≈ 100–130K; quota ≈ 72 of 90 Gi and 4 of 6 slices. **Write down N.**
+
+| Command | What it does | Why |
+|---|---|---|
+| `park_vllm` | scales the r1-7b `vllm` to 0 and waits until its pod is gone | frees 28 Gi of quota and one slice for the pool |
+| `apply -k k8s/routing` | creates the 2-replica Deployment, the `qwen-rr` Service and the `rr.lab.local` route | the pool and the baseline door |
+| `rollout status … --timeout=20m` | waits until both replicas are Ready | first start downloads the model |
+| `logs … grep 'GPU KV cache size'` | prints each replica's KV capacity in tokens | sizes the benchmark (step C) |
+| `describe quota` | shows used vs allowed memory and slices | confirms the lab fits its wall |
+
+### Step C · Baseline: round-robin
+
+Add the two hostnames once (Traefik's address, like `api.lab.local`):
+
+🟦 **Run**
+
+```bash
+grep -q 'rr.lab.local' /etc/hosts || echo '192.168.0.115 rr.lab.local pool.lab.local' | sudo tee -a /etc/hosts
+curl -s http://rr.lab.local/v1/models | jq -r '.data[].id'
+```
+
+🟩 **Expected:** `qwen-pool`.
+
+Size the run from N (step B) and one probe of the prompt length:
+
+🟦 **Run**
+
+```bash
+python3 tools/prefix_bench.py --url http://rr.lab.local --users 2 --rounds 1 --concurrency 1 | grep prompt
+```
+
+🟩 **Expected:** `prompt ~3,xxx tokens per request`. Users ≈ 1.5 × N ÷ that number; for N = 110,000 and 3,300 tokens that is 50. Use the same number for both doors.
+
+🟦 **Run**
+
+```bash
+U=50                                                   # your number
+scripts/pool-cache-stats.sh                            # before
+python3 tools/prefix_bench.py --url http://rr.lab.local --users $U --rounds 4 --concurrency 8 --out results/routing-rr.json
+scripts/pool-cache-stats.sh                            # after
+```
+
+🟩 **Expected:** a table with `round 1` and `rounds 2+` TTFT, 0 errors, and per-pod counters. Note the TTFT p50 of rounds 2+, and each pod's increase in `prefix_queries` and `prefix_hits` (after minus before): the run's hit rate is Σ hits ÷ Σ queries.
+
+| Command | What it does | Why |
+|---|---|---|
+| `/etc/hosts` line | points both names at Traefik | the HTTPRoutes match on hostname |
+| `prefix_bench.py … --users 2 --rounds 1` | one tiny run that prints the prompt length in tokens | sizes the real run against the KV cache |
+| `pool-cache-stats.sh` | per pod: requests finished, prefix-cache queries and hits (tokens), hit rate since start | before/after difference = this run's effect |
+| `prefix_bench.py --url http://rr.lab.local … --out` | U users × 4 rounds, 8 in flight, streaming, TTFT per request, saved as JSON | the baseline numbers |
+
+### Step D · Install the router and its route
+
+🟦 **Run**
+
+```bash
+source versions.env
+helm upgrade --install qwen-router "$LLMD_ROUTER_CHART" --version "$LLMD_ROUTER_VERSION" \
+  --kube-context spark-root -n llm-serving -f k8s/routing/router-values.yaml
+kubectl --context spark-root -n llm-serving get pods,svc -l app.kubernetes.io/instance=qwen-router
+kubectl --context spark-root -n llm-serving get inferencepool 2>/dev/null
+```
+
+🟩 **Expected:** one router pod `2/2 Running` (EPP + Envoy), a Service, and an InferencePool selecting `app=qwen-pool`. If the labels differ, `kubectl … get pods,svc | grep qwen-router` finds them.
+
+Point `pool.lab.local` at the router's Service (name and port from the output above):
+
+🟦 **Run**
+
+```bash
+SVC=$(kubectl --context spark-root -n llm-serving get svc -l app.kubernetes.io/instance=qwen-router -o jsonpath='{.items[0].metadata.name}')
+PORT=$(kubectl --context spark-root -n llm-serving get svc "$SVC" -o jsonpath='{.spec.ports[0].port}')
+echo "$SVC:$PORT"
+sed -e "s/ROUTER_SVC/$SVC/" -e "s/ROUTER_PORT/$PORT/" k8s/routing/router-route.yaml | kubectl --context spark-root apply -f -
+curl -s http://pool.lab.local/v1/models | jq -r '.data[].id'
+kubectl --context spark-root -n llm-serving logs deploy/"$SVC" --all-containers --tail=30 2>/dev/null | grep -iE 'pod|score|picked|error' | tail -10
+```
+
+🟩 **Expected:** `qwen-pool` from `pool.lab.local`, and EPP log lines that name a picked pod per request. If the Service has several ports, use the one the chart documents for client traffic (the proxy's HTTP port, not the EPP's gRPC 9002).
+
+| Command | What it does | Why |
+|---|---|---|
+| `helm upgrade --install qwen-router … -f router-values.yaml` | installs EPP + Envoy (+ InferencePool) pinned to the step A version | the cache-aware door |
+| `get pods,svc -l app.kubernetes.io/instance=qwen-router` | lists what the release created | finds the Service for the route |
+| `get inferencepool` | shows the pool object | confirms the selector `app=qwen-pool` |
+| `sed … router-route.yaml \| kubectl apply -f -` | fills in the Service name and port, applies the HTTPRoute | `pool.lab.local` → router |
+| `logs … grep picked` | shows routing decisions | proof that the EPP, not Cilium, chose the pod |
+
+### Step E · The same benchmark through the router
+
+🟦 **Run**
+
+```bash
+scripts/pool-cache-stats.sh                            # before
+python3 tools/prefix_bench.py --url http://pool.lab.local --users $U --rounds 4 --concurrency 8 --out results/routing-llmd.json
+scripts/pool-cache-stats.sh                            # after
+```
+
+🟩 **Expected:** the same shape of output. Compare with step C:
+
+| Measure | Round-robin (`rr`) | llm-d router (`pool`) |
+|---|---|---|
+| TTFT p50, round 1 (cold) | | |
+| TTFT p50, rounds 2+ | | |
+| TTFT p90, rounds 2+ | | |
+| Prefix-cache hit rate (Σ hits ÷ Σ queries, this run) | | |
+| Requests per pod (balance) | | |
+| Wall time | | |
+
+What a good result looks like: round 1 about equal (nobody is warm yet); rounds 2+ clearly faster through the router; a clearly higher hit rate; requests still split roughly evenly between the two pods (if one pod took almost everything, the prefix scorer overpowers the load scorers). Repeat each door once more with a new seed to see the spread between runs.
+
+### Step F · Restore the lab
+
+🟦 **Run**
+
+```bash
+kubectl --context spark-root -n llm-serving delete httproute qwen-router --ignore-not-found
+helm uninstall qwen-router --kube-context spark-root -n llm-serving
+kubectl --context spark-root delete -k k8s/routing
+resume_vllm
+kubectl --context spark-root -n llm-serving rollout status deploy/vllm --timeout=20m
+kubectl --context spark-root -n llm-serving describe quota serving-budget | grep -E 'memory|gpu'
+```
+
+🟩 **Expected:** the router, pool and routes gone, `vllm` back `1/1`, quota back to ≈ 78 of 90 Gi. The downloaded model stays in `model-cache` (3 GB) for the next run; remove it with `rm -rf /models/hf/models--Qwen--Qwen2.5-1.5B-Instruct` inside any vLLM pod if you want the space back.
+
+| Command | What it does | Why |
+|---|---|---|
+| `delete httproute qwen-router` | removes the `pool.lab.local` route | it points at a Service that is about to go |
+| `helm uninstall qwen-router` | removes EPP, Envoy, their Service and the InferencePool | leaves no router behind |
+| `delete -k k8s/routing` | removes the pool, the baseline Service and its route | frees 20 Gi and two slices |
+| `resume_vllm` + `rollout status` | brings r1-7b back | `reasoning-fast` and the fallback for `fast` / `smart` |
+
+## 6. Verify
+
+```bash
+# ▶ MacBook · 03-DeepSeek/lab
+ls -l results/routing-rr.json results/routing-llmd.json
+python3 - <<'EOF'
+import json, statistics
+for f in ("results/routing-rr.json", "results/routing-llmd.json"):
+    d = json.load(open(f)); w = sorted(x["ttft"] for x in d["results"] if x["round"] > 1)
+    print(f"{f:32} rounds 2+: {len(w)} requests, TTFT p50 {w[len(w)//2]:.3f} s, mean {statistics.fmean(w):.3f} s, errors {len(d['errors'])}")
+EOF
+```
+
+✅ **Done when** both result files exist with 0 errors, the §5 step E table is filled from them and from `pool-cache-stats.sh`, the EPP log shows picked pods, and step F has restored `vllm` and the quota.
+
+## 7. Troubleshooting
+
+| You see | Cause | Fix |
+|---|---|---|
+| `helm show chart`: `not found` / `unauthorized` | chart reference or version changed (the router is moving fast) | search the llm-d docs for "llm-d-router-standalone"; update `LLMD_ROUTER_CHART` in `versions.env` |
+| `helm install`: `additional properties … not allowed` / `unknown field` | a key in `router-values.yaml` is spelled differently in this chart version | compare with `/tmp/router-defaults.yaml` (step A), rename the key |
+| router pod `ErrImagePull` / `exec format error` | no arm64 build of the EPP or Envoy tag | step A's `crictl pull`; pick a tag with arm64, or build the EPP from source (`Dockerfile.epp`) with `docker buildx --platform linux/arm64` on the Spark, as with llama.cpp in Chapter 20 |
+| router pod `Pending`, `exceeded quota` | `vllm` not parked, or router resources larger than the values file | `park_vllm`; check `describe quota` |
+| `pool.lab.local` 404 | HTTPRoute not attached or wrong Service/port | `kubectl … get httproute qwen-router -o yaml` → `Accepted` and `ResolvedRefs` True; rerun the `sed` line |
+| `pool.lab.local` 503 / `no healthy upstream` | the InferencePool selects no Ready pods (label or port mismatch) | `get inferencepool -o yaml`: selector `app: qwen-pool`, port 8000; pods `1/1` |
+| EPP log: metric not found / scrape errors | vLLM 0.29 metric names differ from the chart's defaults | set the EPP's metric-name flags in the values to the names in `curl …/metrics` (e.g. `vllm:kv_cache_usage_perc`, `vllm:num_requests_waiting`) |
+| both doors give the same hit rate | the caches are big enough to hold every user on both pods | raise `--users` (1.5–2 × N ÷ prompt tokens) or lower `--gpu-memory-utilization` to 0.06 |
+| one pod takes nearly all requests through the router | prefix weight high, load scorers not seeing load | raise `--concurrency`; check the scorer weights in `/tmp/router-defaults.yaml` |
+| `prefix_bench.py`: `HTTP 404 … model` | `--model` doesn't match `--served-model-name` | `--model qwen-pool` |
+
+## 8. Scale-out path
+
+- **More replicas, more benefit.** With N replicas a blind spread finds the warm cache 1 time in N; the router's advantage grows with N. A second Spark doubles the pool (one InferencePool can span nodes).
+- **Precise prefix routing.** vLLM can publish **KV events** (blocks stored and evicted); llm-d's precise prefix-cache scorer subscribes to them and routes on what each pod really still holds, instead of what the router remembers sending.
+- **Prefill/decode disaggregation.** Separate prefill pods (compute-bound) from decode pods (bandwidth-bound) and move the KV cache between them over RDMA (NIXL). On one Spark this is a demonstration, not a speed-up; across two Sparks over the CX-7 link it is the real pattern of large deployments.
+- **KV-cache offload.** Keep evicted blocks in CPU memory or on NVMe (LMCache / vLLM KV connectors) so a returning user finds their prefix even after the GPU cache filled: the storage side of this chapter, and Project 2 of the learning plan.
+- **Gateway mode.** With a Gateway API implementation that speaks the inference extension (Istio 1.30+, agentgateway, NGINX Gateway Fabric, GKE), the same EPP plugs into the gateway through an InferencePool backend instead of running its own Envoy.
+
+## 9. Checklist
+
+- [ ] Step A: chart version pinned in `versions.env`; EPP and Envoy images pulled on the Spark (arm64)
+- [ ] Step B: `vllm` parked; two `qwen-pool` replicas Ready; KV cache size N recorded
+- [ ] Step C: baseline run through `rr.lab.local` saved; per-pod counters before and after
+- [ ] Step D: router installed, InferencePool selects the pool, `pool.lab.local` answers, EPP log shows picks
+- [ ] Step E: router run saved; the comparison table filled with your numbers
+- [ ] Step F: router, pool and routes removed; `vllm` resumed; quota back to normal
+- [ ] Write-up: the step E table plus one paragraph on what you saw; it is a portfolio piece

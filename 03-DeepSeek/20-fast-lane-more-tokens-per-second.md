@@ -1,6 +1,6 @@
 # Chapter 20 · The Fast Lane: More Tokens per Second on the Same Spark
 
-> **03-DeepSeek · Part VIII — Going faster · Chapter 20 of 20** · ← [Chapter 19 · Hands-on workbook](19-hands-on-workbook.md) · [All chapters](00-deepseek-step-by-step-guide.md)
+> **03-DeepSeek · Part VIII — Going faster · Chapter 20 of 21** · ← [Chapter 19 · Hands-on workbook](19-hands-on-workbook.md) · [Chapter 21 · Inference routing](21-inference-routing-kv-cache-aware.md) → · [All chapters](00-deepseek-step-by-step-guide.md)
 
 | | |
 |---|---|
