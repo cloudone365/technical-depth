@@ -452,6 +452,20 @@ scripts/pool-cache-stats.sh                            # after
 | Requests per pod (balance) | | |
 | Wall time | | |
 
+**Measured on dgx-spark-1, 2026-12-15** (48 users × 4 rounds, ~2,913-token contexts, concurrency 8, KV caches 80,592 and 107,824 tokens, FlashInfer attention; hit rate = Σ hits ÷ Σ queries from the before/after counters):
+
+| Measure | Round-robin (`rr`) | llm-d router (`pool`) | Change |
+|---|---|---|---|
+| TTFT p50, round 1 (cold) | 0.670 s | 0.687 s | same (nobody warm yet) |
+| TTFT p50, rounds 2+ | 0.359 s | **0.175 s** | **2.05× faster** |
+| TTFT p90, rounds 2+ | 0.624 s | 0.566 s | −9 % |
+| TTFT mean, rounds 2+ | 0.334 s | 0.276 s | −17 % |
+| Prefix-cache hit rate | 41 % (229,344 / 560,092) | **59 %** (327,712 / 559,315) | +18 points |
+| Requests per pod | 96 / 96 | 85 / 108 | still balanced |
+| Wall time | 28.8 s | 24.7 s | −14 % |
+
+The median returning user got the first token twice as fast, because the router sent them back to the replica holding their document. The p90 barely moved: those are the requests the router sent elsewhere to balance load, or whose prefix the smaller cache had evicted (the router tracks what it *sent*, not what each pod still holds). Precise prefix routing on vLLM's KV events (§8) targets exactly that tail.
+
 What a good result looks like: round 1 about equal (nobody is warm yet); rounds 2+ clearly faster through the router; a clearly higher hit rate; requests still split roughly evenly between the two pods (if one pod took almost everything, the prefix scorer overpowers the load scorers). Repeat each door once more with a new seed to see the spread between runs.
 
 ### Step F · Restore the lab
