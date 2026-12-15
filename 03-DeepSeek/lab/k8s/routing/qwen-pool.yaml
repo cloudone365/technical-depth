@@ -43,6 +43,10 @@ spec:
             - --max-num-seqs=32
             - --enable-prefix-caching                 # on by default in vLLM V1; explicit for the reader
             - --download-dir=/models/hf
+            # FlashAttention's decode kernel for head size 128 has no GB10 (sm_121) build in the
+            # 26.09 image and its PTX is newer than driver 580 can JIT (CUDA_ERROR_UNSUPPORTED_PTX_VERSION).
+            # FlashInfer compiles its kernels for this GPU; TRITON_ATTN is the fallback.
+            - --attention-backend=FLASHINFER
           env:
             - {name: HF_HOME, value: /models/hf}
             - {name: HF_HUB_CACHE, value: /models/hf}
