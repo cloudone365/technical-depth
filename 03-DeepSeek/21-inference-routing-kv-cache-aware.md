@@ -397,6 +397,8 @@ scripts/pool-cache-stats.sh                            # after
 
 ```bash
 source versions.env
+kubectl --context spark-root apply --server-side -k "$LLMD_ROUTER_SRC/config/crd"   # once per cluster: InferencePool, InferenceObjective
+kubectl --context spark-root get crd | grep -E 'inference'
 helm upgrade --install qwen-router "$LLMD_ROUTER_CHART" \
   --kube-context spark-root -n llm-serving -f k8s/routing/router-values.yaml
 kubectl --context spark-root -n llm-serving get pods,svc -l app.kubernetes.io/instance=qwen-router
@@ -422,6 +424,7 @@ kubectl --context spark-root -n llm-serving logs deploy/"$SVC" --all-containers 
 
 | Command | What it does | Why |
 |---|---|---|
+| `apply --server-side -k …/config/crd` | installs the CRDs (object types) `InferencePool` and `InferenceObjective` from the same release | the chart creates an InferencePool, and Kubernetes can only store types it knows; CRDs are cluster-wide, so Helm leaves them to you |
 | `helm upgrade --install qwen-router … -f router-values.yaml` | installs EPP + Envoy (+ InferencePool) from the release cloned in step A | the cache-aware door |
 | `get pods,svc -l app.kubernetes.io/instance=qwen-router` | lists what the release created | finds the Service for the route |
 | `get inferencepool` | shows the pool object | confirms the selector `app=qwen-pool` |
@@ -463,7 +466,7 @@ scripts/vllm-park.sh resume
 kubectl --context spark-root -n llm-serving describe quota serving-budget | grep -E 'memory|gpu'
 ```
 
-🟩 **Expected:** the router, pool and routes gone, `vllm` back `1/1`, quota back to ≈ 78 of 90 Gi. The downloaded model stays in `model-cache` (3 GB) for the next run; remove it with `rm -rf /models/hf/models--Qwen--Qwen2.5-1.5B-Instruct` inside any vLLM pod if you want the space back.
+🟩 **Expected:** the router, pool and routes gone, `vllm` back `1/1` (the inference CRDs stay: harmless, and step D skips them next time), quota back to ≈ 78 of 90 Gi. The downloaded model stays in `model-cache` (3 GB) for the next run; remove it with `rm -rf /models/hf/models--Qwen--Qwen2.5-1.5B-Instruct` inside any vLLM pod if you want the space back.
 
 | Command | What it does | Why |
 |---|---|---|
@@ -496,6 +499,7 @@ EOF
 | `helm install`: `additional properties … not allowed` / `unknown field` | a key in `router-values.yaml` is spelled differently in this chart version | compare with `/tmp/router-defaults.yaml` (step A), rename the key |
 | router pod `ErrImagePull` / `exec format error` | no arm64 build of the EPP or Envoy tag | step A's `crictl pull`; pick a tag with arm64, or build the EPP from source (`Dockerfile.epp`) with `docker buildx --platform linux/arm64` on the Spark, as with llama.cpp in Chapter 20 |
 | `qwen-pool` CrashLoopBackOff; `logs --previous` shows `No device code available for GPU ISA 121` / `CUDA_ERROR_UNSUPPORTED_PTX_VERSION` in a `flash_fwd_splitkv` kernel | vLLM chose FlashAttention for this model; that kernel has no GB10 build in the 26.09 image, and its PTX is newer than driver 580 can compile (Qwen3.6 on `vllm-next` uses a different variant, so it works) | `--attention-backend=FLASHINFER` (already in `qwen-pool.yaml`); if FlashInfer fails too, `--attention-backend=TRITON_ATTN` |
+| `helm install`: `no matches for kind "InferencePool" in version "inference.networking.k8s.io/v1"` / `ensure CRDs are installed first` | the inference CRDs are not on the cluster | the `apply --server-side -k "$LLMD_ROUTER_SRC/config/crd"` line at the top of step D, then install again |
 | router pod `Pending`, `exceeded quota` | `vllm` not parked, or router resources larger than the values file | `scripts/vllm-park.sh park`; check `describe quota` |
 | `pool.lab.local` 404 | HTTPRoute not attached or wrong Service/port | `kubectl … get httproute qwen-router -o yaml` → `Accepted` and `ResolvedRefs` True; rerun the `sed` line |
 | `pool.lab.local` 503 / `no healthy upstream` | the InferencePool selects no Ready pods (label or port mismatch) | `get inferencepool -o yaml`: selector `app: qwen-pool`, port 8000; pods `1/1` |
