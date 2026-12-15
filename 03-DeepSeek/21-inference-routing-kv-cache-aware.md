@@ -70,6 +70,8 @@ The experiment is built to make the difference visible: the KV cache of each rep
 
 ## 2. Architecture — HLD
 
+![Chapter 21 architecture: Traefik, round-robin Service and llm-d router in front of two vLLM replicas](images/ch21-architecture.jpg)
+
 ```mermaid
 flowchart LR
   M["MacBook<br/>tools/prefix_bench.py"] --> T["Traefik · lab-gateway<br/>192.168.0.115"]
@@ -465,6 +467,8 @@ scripts/pool-cache-stats.sh                            # after
 | Wall time | 28.8 s | 24.7 s | −14 % |
 
 The median returning user got the first token twice as fast, because the router sent them back to the replica holding their document. The p90 barely moved: those are the requests the router sent elsewhere to balance load, or whose prefix the smaller cache had evicted (the router tracks what it *sent*, not what each pod still holds). Precise prefix routing on vLLM's KV events (§8) targets exactly that tail.
+
+![Measured results: round-robin vs llm-d router](images/ch21-routing-results.jpg)
 
 What a good result looks like: round 1 about equal (nobody is warm yet); rounds 2+ clearly faster through the router; a clearly higher hit rate; requests still split roughly evenly between the two pods (if one pod took almost everything, the prefix scorer overpowers the load scorers). Repeat each door once more with a new seed to see the spread between runs.
 
