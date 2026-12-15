@@ -11,7 +11,7 @@
 | **Clusters** | `spark-root`, namespace `llm-serving` |
 | **Lab files** | [`k8s/routing/qwen-pool.yaml`](lab/k8s/routing/qwen-pool.yaml) (pool, baseline Service, `rr.lab.local`), [`k8s/routing/router-values.yaml`](lab/k8s/routing/router-values.yaml), [`k8s/routing/router-route.yaml`](lab/k8s/routing/router-route.yaml) (`pool.lab.local`), [`tools/prefix_bench.py`](lab/tools/prefix_bench.py), [`scripts/pool-cache-stats.sh`](lab/scripts/pool-cache-stats.sh), [`versions.env`](lab/versions.env) (`LLMD_ROUTER_*`) |
 
-Prerequisites: [Chapter 20](20-fast-lane-more-tokens-per-second.md) (the 26.09 vLLM image is on the node, `VLLM_CACHE_ROOT` pattern), [Chapter 07 §5](07-alternative-engines-sglang-llamacpp-trtllm.md) (`park_vllm` / `resume_vllm`), [Chapter 12](12-open-webui-and-litellm-gateway.md) (Traefik's `lab-gateway`, `/etc/hosts` entries for `*.lab.local`). Helm on the MacBook (`brew install helm`).
+Prerequisites: [Chapter 20](20-fast-lane-more-tokens-per-second.md) (the 26.09 vLLM image is on the node, `VLLM_CACHE_ROOT` pattern), [Chapter 07 §5](07-alternative-engines-sglang-llamacpp-trtllm.md) (parking `vllm`; here as `scripts/vllm-park.sh`), [Chapter 12](12-open-webui-and-litellm-gateway.md) (Traefik's `lab-gateway`, `/etc/hosts` entries for `*.lab.local`). Helm on the MacBook (`brew install helm`).
 
 ---
 
@@ -329,8 +329,8 @@ If a key in `router-values.yaml` is not in `/tmp/router-defaults.yaml` (the char
 🟦 **Run**
 
 ```bash
-# ▶ MacBook · 03-DeepSeek/lab   (park_vllm / resume_vllm: Chapter 07 §5; define them in this terminal first)
-park_vllm
+# ▶ MacBook · 03-DeepSeek/lab
+scripts/vllm-park.sh park
 kubectl --context spark-root apply -k k8s/routing
 kubectl --context spark-root -n llm-serving rollout status deploy/qwen-pool --timeout=20m
 kubectl --context spark-root -n llm-serving get pods -l app=qwen-pool -o wide
@@ -344,7 +344,7 @@ kubectl --context spark-root -n llm-serving describe quota serving-budget | grep
 
 | Command | What it does | Why |
 |---|---|---|
-| `park_vllm` | scales the r1-7b `vllm` to 0 and waits until its pod is gone | frees 28 Gi of quota and one slice for the pool |
+| `scripts/vllm-park.sh park` | scales the r1-7b `vllm` to 0 (or pauses KEDA) and waits until its pod is gone | frees 28 Gi of quota and one slice for the pool |
 | `apply -k k8s/routing` | creates the 2-replica Deployment, the `qwen-rr` Service and the `rr.lab.local` route | the pool and the baseline door |
 | `rollout status … --timeout=20m` | waits until both replicas are Ready | first start downloads the model |
 | `logs … grep 'GPU KV cache size'` | prints each replica's KV capacity in tokens | sizes the benchmark (step C) |
@@ -459,8 +459,7 @@ What a good result looks like: round 1 about equal (nobody is warm yet); rounds 
 kubectl --context spark-root -n llm-serving delete httproute qwen-router --ignore-not-found
 helm uninstall qwen-router --kube-context spark-root -n llm-serving
 kubectl --context spark-root delete -k k8s/routing
-resume_vllm
-kubectl --context spark-root -n llm-serving rollout status deploy/vllm --timeout=20m
+scripts/vllm-park.sh resume
 kubectl --context spark-root -n llm-serving describe quota serving-budget | grep -E 'memory|gpu'
 ```
 
@@ -471,7 +470,7 @@ kubectl --context spark-root -n llm-serving describe quota serving-budget | grep
 | `delete httproute qwen-router` | removes the `pool.lab.local` route | it points at a Service that is about to go |
 | `helm uninstall qwen-router` | removes EPP, Envoy, their Service and the InferencePool | leaves no router behind |
 | `delete -k k8s/routing` | removes the pool, the baseline Service and its route | frees 20 Gi and two slices |
-| `resume_vllm` + `rollout status` | brings r1-7b back | `reasoning-fast` and the fallback for `fast` / `smart` |
+| `scripts/vllm-park.sh resume` | brings r1-7b back and waits until it is Ready | `reasoning-fast` and the fallback for `fast` / `smart` |
 
 ## 6. Verify
 
@@ -496,7 +495,7 @@ EOF
 | `helm show chart`: `path … not found` | this release keeps the chart in another folder | `ls "$LLMD_ROUTER_SRC/config/charts"` and set `LLMD_ROUTER_CHART` to the standalone folder |
 | `helm install`: `additional properties … not allowed` / `unknown field` | a key in `router-values.yaml` is spelled differently in this chart version | compare with `/tmp/router-defaults.yaml` (step A), rename the key |
 | router pod `ErrImagePull` / `exec format error` | no arm64 build of the EPP or Envoy tag | step A's `crictl pull`; pick a tag with arm64, or build the EPP from source (`Dockerfile.epp`) with `docker buildx --platform linux/arm64` on the Spark, as with llama.cpp in Chapter 20 |
-| router pod `Pending`, `exceeded quota` | `vllm` not parked, or router resources larger than the values file | `park_vllm`; check `describe quota` |
+| router pod `Pending`, `exceeded quota` | `vllm` not parked, or router resources larger than the values file | `scripts/vllm-park.sh park`; check `describe quota` |
 | `pool.lab.local` 404 | HTTPRoute not attached or wrong Service/port | `kubectl … get httproute qwen-router -o yaml` → `Accepted` and `ResolvedRefs` True; rerun the `sed` line |
 | `pool.lab.local` 503 / `no healthy upstream` | the InferencePool selects no Ready pods (label or port mismatch) | `get inferencepool -o yaml`: selector `app: qwen-pool`, port 8000; pods `1/1` |
 | EPP log: metric not found / scrape errors | vLLM 0.29 metric names differ from the chart's defaults | set the EPP's metric-name flags in the values to the names in `curl …/metrics` (e.g. `vllm:kv_cache_usage_perc`, `vllm:num_requests_waiting`) |
