@@ -15,11 +15,14 @@ technical-depth/
 ├── 06-Gemma/                  # [06] Google Gemma & JAX/XLA MaxText Mastery (25 Volumes)
 ├── 07-Nvidia/                 # [07] NVIDIA Hardware, Silicon Interlinks & Low-Level Systems (30 Volumes)
 ├── 08-Storage/                # [08] Storage & High-Performance Data Fabric for AI (25 Volumes)
+├── 09-NCP-AIN/                # [09] NCP-AIN exam prep: NVIDIA AI Networking (study plan, DSX Air + Spark labs)
 ├── 20-C#-GO-RUST/             # Systems-language curriculum (C#, Go, Rust)
 ├── 99-Lab-Maintenance/        # Maintenance log for the DGX Spark lab (one page per session)
 ├── nvidia/                    # NVIDIA reference notes
 └── README.md                  # Master documentation entrypoint
 ```
+
+**Certification prep:** the NVIDIA AI Networking (NCP-AIN) study plan, mapped to the exam blueprint and to this repo, is in [**09-NCP-AIN/README.md**](09-NCP-AIN/README.md).
 
 **Lab maintenance:** what was changed on the running lab, and the return check after a break, is in [**99-Lab-Maintenance/README.md**](99-Lab-Maintenance/README.md).
 
