@@ -65,7 +65,7 @@ Free NVIDIA Academy courses NVIDIA recommends alongside: **InfiniBand Essentials
 
 | # | Chapter | Domain | Status |
 |---|---|---|---|
-| 01 | Cumulus Linux & NVUE on DSX Air: the first fabric | Spectrum 30 % | planned |
+| 01 | [Cumulus Linux & NVUE on DSX Air: the first fabric](01-cumulus-linux-and-nvue-on-dsx-air.md) | Spectrum 30 % · Automation 10 % | ready |
 | 02 | Spectrum-X for RoCE: QoS, PFC, ECN, adaptive routing, telemetry | Spectrum 30 % | planned |
 | 03 | BGP-EVPN multi-tenancy: VXLAN, VRFs, symmetric routing | Spectrum 30 % | planned |
 | 04 | Seeing the fabric: NetQ, WJH, in-band telemetry, `cl-resource-query` | Spectrum 30 % · Troubleshooting 20 % | planned |
