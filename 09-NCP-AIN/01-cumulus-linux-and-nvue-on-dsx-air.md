@@ -1,6 +1,6 @@
 # Chapter 01 · Cumulus Linux & NVUE on DSX Air: Your First Leaf/Spine Fabric
 
-> **09-NCP-AIN · Week 1 — Ethernet · Chapter 01 of 10** · ← [Study plan](README.md)
+> **09-NCP-AIN · Week 1 — Ethernet · Chapter 01 of 10** · ← [Study plan](README.md) · [Chapter 02 · Spectrum-X for RoCE](02-spectrum-x-roce-qos-pfc-ecn-adaptive-routing.md) →
 
 | | |
 |---|---|
