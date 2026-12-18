@@ -1,6 +1,6 @@
 # Chapter 02 · Spectrum-X for RoCE: QoS, PFC, ECN & Adaptive Routing
 
-> **09-NCP-AIN · Week 1 — Ethernet · Chapter 02 of 10** · ← [Chapter 01 · Cumulus Linux & NVUE](01-cumulus-linux-and-nvue-on-dsx-air.md) · [Study plan](README.md)
+> **09-NCP-AIN · Week 1 — Ethernet · Chapter 02 of 10** · ← [Chapter 01 · Cumulus Linux & NVUE](01-cumulus-linux-and-nvue-on-dsx-air.md) · [Study plan](README.md) · [Chapter 03 · BGP-EVPN](03-bgp-evpn-multi-tenancy.md) →
 
 | | |
 |---|---|
