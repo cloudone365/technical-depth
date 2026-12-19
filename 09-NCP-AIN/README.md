@@ -68,7 +68,7 @@ Free NVIDIA Academy courses NVIDIA recommends alongside: **InfiniBand Essentials
 | 01 | [Cumulus Linux & NVUE on DSX Air: the first fabric](01-cumulus-linux-and-nvue-on-dsx-air.md) | Spectrum 30 % · Automation 10 % | ready |
 | 02 | [Spectrum-X for RoCE: QoS, PFC, ECN, adaptive routing](02-spectrum-x-roce-qos-pfc-ecn-adaptive-routing.md) (+ DOCA and host QoS on the Spark) | Spectrum 30 % | ready |
 | 03 | [BGP-EVPN multi-tenancy: VXLAN, VRFs, symmetric routing](03-bgp-evpn-multi-tenancy.md) | Spectrum 30 % | ready |
-| 04 | Seeing the fabric: NetQ, WJH, in-band telemetry, `cl-resource-query` | Spectrum 30 % · Troubleshooting 20 % | planned |
+| 04 | [Seeing the fabric: counters, WJH, telemetry, `cl-resource-query`, NetQ](04-netq-wjh-telemetry-and-resource-checks.md) | Spectrum 30 % · Troubleshooting 20 % | ready |
 | 05 | Automation: NVUE config files, templates, Ansible from Semaphore | Automation 10 % | planned |
 | 06 | InfiniBand: subnet manager & HA, PKeys, QoS/SL-VL, adaptive routing, UFM | InfiniBand 30 % | planned |
 | 07 | The troubleshooting toolset, by symptom | Troubleshooting 20 % | planned |

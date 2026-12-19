@@ -1,6 +1,6 @@
 # Chapter 03 · BGP-EVPN Multi-Tenancy: VXLAN, VRFs & Symmetric Routing
 
-> **09-NCP-AIN · Week 1 — Ethernet · Chapter 03 of 10** · ← [Chapter 02 · Spectrum-X for RoCE](02-spectrum-x-roce-qos-pfc-ecn-adaptive-routing.md) · [Study plan](README.md)
+> **09-NCP-AIN · Week 1 — Ethernet · Chapter 03 of 10** · ← [Chapter 02 · Spectrum-X for RoCE](02-spectrum-x-roce-qos-pfc-ecn-adaptive-routing.md) · [Study plan](README.md) · [Chapter 04 · Seeing the fabric](04-netq-wjh-telemetry-and-resource-checks.md) →
 
 | | |
 |---|---|
