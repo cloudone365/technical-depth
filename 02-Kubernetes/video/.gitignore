@@ -1,0 +1,10 @@
+models/
+*/wav/
+*/scenes/
+*/stills/
+*/durations.json
+*/voice.wav
+*/v.mp4
+*/list.txt
+*.mp4
+__pycache__/
