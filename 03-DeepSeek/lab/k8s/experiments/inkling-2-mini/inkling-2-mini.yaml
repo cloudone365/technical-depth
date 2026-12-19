@@ -1,0 +1,77 @@
+# Experiment · Inkling 2 Mini (Thinking Machines, 2026-11-20, Apache 2.0) on one DGX Spark.
+# 26.4B-parameter looped MoE, ~3.4B active per token; text + image in, text out; NVFP4/MXFP8
+# weights ~20 GB. Inkling (975B) and Inkling-Small (276B, ~171 GB) do NOT fit one Spark.
+#
+# Runtime: vllm/vllm-openai:inkling-2-mini (arm64), the image vLLM publishes until the model
+# is in a vLLM release. Apply with: kubectl --context spark-root apply -k k8s/experiments/inkling-2-mini
+#
+# Memory (both walls must hold; park the r1-7b `vllm` first: scripts/vllm-park.sh park):
+#   vLLM:  util 0.28 x ~121.7 GiB = ~34 GiB: weights ~20 GiB, activations/CUDA graphs,
+#          the rest KV cache. ALWAYS set util explicitly: the recipe's default (0.9) would
+#          take the whole Spark (reported: 9 GiB free after start).
+#          Sum of util with vllm-next 0.30 + bge-m3 0.03 + 0.28 = 0.61 (<= 0.72).
+#   quota: request = limit 38 Gi; with vllm parked ~50 + 38 = ~88 of 90 Gi.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: inkling-2-mini
+  namespace: llm-serving
+  labels: {app: inkling-2-mini, experiment: inkling}
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector: {matchLabels: {app: inkling-2-mini}}
+  template:
+    metadata:
+      labels: {app: inkling-2-mini, experiment: inkling}
+    spec:
+      priorityClassName: spark-serving
+      terminationGracePeriodSeconds: 60
+      enableServiceLinks: false
+      containers:
+        - name: vllm
+          image: vllm/vllm-openai:inkling-2-mini
+          command: ["vllm", "serve"]
+          args:
+            - thinkingmachines/Inkling-2-Mini
+            - --served-model-name=inkling-2-mini
+            - --host=0.0.0.0
+            - --port=8000
+            - --tensor-parallel-size=1
+            - --gpu-memory-utilization=0.28
+            - --max-model-len=32768
+            - --max-num-seqs=8
+            - --reasoning-parser=inkling
+            - --enable-auto-tool-choice
+            - --tool-call-parser=inkling
+            - --download-dir=/models/hf
+          env:
+            - {name: HF_HOME, value: /models/hf}
+            - {name: HF_HUB_CACHE, value: /models/hf}
+            - {name: VLLM_CACHE_ROOT, value: /models/hf/vllm-cache}
+            - name: HF_TOKEN
+              valueFrom: {secretKeyRef: {name: hf-token, key: token, optional: true}}
+          ports: [{name: http, containerPort: 8000}]
+          startupProbe: {httpGet: {path: /health, port: http}, periodSeconds: 10, failureThreshold: 180}
+          readinessProbe: {httpGet: {path: /health, port: http}, periodSeconds: 5}
+          resources:
+            requests: {cpu: "2", memory: 38Gi, nvidia.com/gpu: "1"}   # request = limit (shared LLM pool)
+            limits: {memory: 38Gi, nvidia.com/gpu: "1"}
+          volumeMounts:
+            - {name: models, mountPath: /models}
+            - {name: shm, mountPath: /dev/shm}
+      volumes:
+        - name: models
+          persistentVolumeClaim: {claimName: model-cache}
+        - name: shm
+          emptyDir: {medium: Memory, sizeLimit: 8Gi}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: inkling-2-mini
+  namespace: llm-serving
+  labels: {app: inkling-2-mini, experiment: inkling}
+spec:
+  selector: {app: inkling-2-mini}
+  ports: [{name: http, port: 8000, targetPort: http}]
