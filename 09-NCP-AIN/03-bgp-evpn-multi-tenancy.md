@@ -167,20 +167,20 @@ nv set system global anycast-mac 44:38:39:FF:00:AA
 nv set vrf RED evpn vni 4001
 nv set vrf BLUE evpn vni 4002
 
-nv set interface vlan10 ip vrf RED                        # 5.17+: nv set interface vlan10 vrf RED
+nv set interface vlan10 vrf RED                        # 5.17+: nv set interface vlan10 vrf RED
 nv set interface vlan10 ip address 10.1.10.2/24
 nv set interface vlan10 ip vrr address 10.1.10.1/24       # 5.17+: … vlan10 ipv4 vrr address …
-nv set interface vlan10 ip vrr state up                   # 5.17+: … vlan10 ipv4 vrr state enabled
+nv set interface vlan10 ipv4 vrr state enabled                   # 5.17+: … vlan10 ipv4 vrr state enabled
 
-nv set interface vlan20 ip vrf RED
+nv set interface vlan20 vrf RED
 nv set interface vlan20 ip address 10.1.20.2/24
 nv set interface vlan20 ip vrr address 10.1.20.1/24
-nv set interface vlan20 ip vrr state up
+nv set interface vlan20 ipv4 vrr state up
 
-nv set interface vlan30 ip vrf BLUE
+nv set interface vlan30 vrf BLUE
 nv set interface vlan30 ip address 10.1.30.2/24
 nv set interface vlan30 ip vrr address 10.1.30.1/24
-nv set interface vlan30 ip vrr state up
+nv set interface vlan30 ipv4 vrr state up
 
 nv set vrf RED router bgp autonomous-system 65101
 nv set vrf RED router bgp router-id 10.10.10.1
