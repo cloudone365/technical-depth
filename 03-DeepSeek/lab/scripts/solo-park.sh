@@ -4,7 +4,8 @@
 # `vllm-next` (fast/smart) and `bge-m3` (embeddings: RAG in Open WebUI stops while parked).
 # The stack (litellm, open-webui, qdrant, litellm-db) keeps running. If Argo CD runs, self-heal
 # on deepseek-20-apps is paused while parked and turned back on by resume.
-#   scripts/solo-park.sh park      # all three to 0, wait until their pods are gone
+#   scripts/solo-park.sh park                     # all three to 0, wait until their pods are gone
+#   scripts/solo-park.sh park --keep-embeddings   # only the chat models; bge-m3 (RAG) keeps running
 #   scripts/solo-park.sh resume    # back to the replicas they had, wait until Ready
 #   scripts/solo-park.sh status
 set -euo pipefail
@@ -12,6 +13,7 @@ CTX=${CTX:-spark-root}; NS=${NS:-llm-serving}
 k() { kubectl --context "$CTX" -n "$NS" "$@"; }
 HERE=$(cd "$(dirname "$0")" && pwd)
 OTHERS=(vllm-next bge-m3)
+[[ "${2:-}" == "--keep-embeddings" ]] && OTHERS=(vllm-next)
 ANN=lab.local/parked-replicas
 # Argo CD (Chapter 28) self-heals deepseek-20-apps, which owns bge-m3: pause self-heal while parked.
 APP=deepseek-20-apps
@@ -22,7 +24,7 @@ selfheal() { has_argo && argo patch application "$APP" --type merge \
 
 case "${1:-status}" in
   park)
-    selfheal false
+    [[ " ${OTHERS[*]} " == *" bge-m3 "* ]] && selfheal false
     "$HERE/vllm-park.sh" park
     for d in "${OTHERS[@]}"; do
       r=$(k get deploy "$d" -o jsonpath='{.spec.replicas}')
@@ -35,6 +37,7 @@ case "${1:-status}" in
     done
     echo "all models parked"; k describe quota serving-budget | sed -n '/Resource/,$p' ;;
   resume)
+    OTHERS=(vllm-next bge-m3)
     for d in "${OTHERS[@]}"; do
       r=$(k get deploy "$d" -o jsonpath="{.metadata.annotations.lab\.local/parked-replicas}")
       k scale deploy "$d" --replicas="${r:-1}"
@@ -48,5 +51,5 @@ case "${1:-status}" in
     for d in vllm "${OTHERS[@]}"; do
       k get deploy "$d" -o jsonpath='{.metadata.name}: {.status.readyReplicas}/{.spec.replicas} ready{"\n"}'
     done ;;
-  *) echo "usage: $0 park|resume|status" >&2; exit 2 ;;
+  *) echo "usage: $0 park [--keep-embeddings] | resume | status" >&2; exit 2 ;;
 esac

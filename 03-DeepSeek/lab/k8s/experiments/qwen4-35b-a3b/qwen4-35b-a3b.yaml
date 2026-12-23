@@ -1,28 +1,24 @@
-# Experiment · Qwen4-35B-A3B (Qwen, released 2026-12-03, Apache 2.0) ALONE on one DGX Spark.
-# 35B MoE, ~3B active per token, + 20B N-gram embeddings (kept in host RAM) + 2B MTP module.
-# Text + image + video in, text out; native context 1,048,576 tokens.
-# Source: vLLM recipe https://recipes.vllm.ai/Qwen/Qwen4-35B-A3B (read 2026-12-22).
+# Experiment · Qwen4-35B-A3B in NVFP4 on one DGX Spark.
+# Qwen4-35B-A3B (Qwen, released 2026-12-03, Apache 2.0): 35B MoE, ~3B active per token,
+# + 20B N-gram (Engram/PLE) table + 2B MTP module. Text + image + video in, text out.
 #
-# Run ALONE: park every model first (scripts/solo-park.sh park), then
-#   kubectl --context spark-root apply -k k8s/experiments/qwen4-35b-a3b
-# Steps, checks and clean-up: README.md next to this file.
-#
-# Recipe notes for DGX Spark (GB10, SM121) that this file follows:
-#   - image vllm/vllm-openai:qwen4 (needs vLLM >= 0.36, not in NGC 26.09)
-#   - the qwen4 image needs --kv-cache-dtype fp8 on SM121 (native NVFP4 KV needs the nightly image)
-#   - the vision encoder needs an R595+ driver (CUDA 13.2). This Spark runs 580.178.04, so the
-#     run is TEXT-ONLY: --limit-mm-per-prompt sets images and videos to 0. Drop that flag after
-#     a driver upgrade to test vision.
-#   - FP8 checkpoint: ~39.7 GB GPU-resident weights; N-gram table ~20.5 GB of host RAM.
-#     On the Spark both come out of the SAME 121.7 GiB pool.
+# Checkpoint: RadixArk/Qwen4-35B-A3B-NVFP4 (ModelOpt mixed precision: experts NVFP4, n-gram table
+# FP8, rest BF16; ~47 GB on disk). Flags follow a setup that has served it in production on one
+# Spark since 2026-12-04 with the stock image (allsmartllm.com, read 2026-12-22):
+#   - image vllm/vllm-openai:qwen4, no patches needed on GB10
+#   - --kv-cache-dtype fp8: an NVFP4 KV cache fails on GB10 (SM12x) while building kernels
+#   - --engram-config disk_offload: the ~19 GB n-gram table is read from NVMe instead of memory
+#     (saves 20-33 GiB for ~1.5% speed). The weights must be on LOCAL disk (model-cache PVC).
+#   - MTP with ONE draft token: two made prose slower
+#   - measured there: ~24.8 GiB in memory after load, 52.7 tok/s single stream, 213.9 tok/s at 8
+#   - vision: images work with thinking OFF (enable_thinking: false). The vLLM recipe says the
+#     vision encoder needs an R595+ driver; this Spark runs 580.178.04, so step 5 of README tests it.
 #
 # Memory (both walls must hold):
-#   vLLM:  util 0.45 x ~121.7 GiB = ~55 GiB: weights ~40 GiB, CUDA graphs/activations, the rest
-#          KV cache (FP8; only 1 layer in 4 is attention, so 131k context is cheap).
-#          Recipe suggests 0.75 on GB10 — that is for the box with NOTHING else and no quota.
-#   pod:   ~55 (vLLM) + ~20.5 (N-gram table) + ~3 (runtime) -> request = limit 78 Gi.
-#   quota: serving-budget 90 Gi. With every model parked, check the rest (litellm, open-webui,
-#          qdrant, litellm-db) leaves >= 78 Gi: kubectl ... describe quota serving-budget.
+#   vLLM:  util 0.34 x ~121.7 GiB = ~41 GiB: weights ~25, KV cache (FP8) ~12, CUDA graphs/activations.
+#   pod:   ~41 + runtime ~4 -> request = limit 46 Gi (vllm-next: util 0.30, 40 Gi).
+#   quota: serving-budget 90 Gi / Σutil ≤ 0.72 — with vllm-next AND r1-7b running it does not fit.
+#          README step 2 parks the two chat models and keeps bge-m3 (RAG keeps working).
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -45,39 +41,38 @@ spec:
           image: vllm/vllm-openai:qwen4
           command: ["vllm", "serve"]
           args:
-            - Qwen/Qwen4-35B-A3B-FP8
+            - RadixArk/Qwen4-35B-A3B-NVFP4
             - --served-model-name=qwen4-35b-a3b
             - --host=0.0.0.0
             - --port=8000
             - --trust-remote-code
             - --tensor-parallel-size=1
-            - --gpu-memory-utilization=0.45
-            - --max-model-len=131072
-            - --max-num-seqs=16
-            - --enable-prefix-caching
+            - --gpu-memory-utilization=0.34
+            - --max-model-len=262144
+            - --max-num-seqs=8
             - --kv-cache-dtype=fp8
-            - --attention-config.indexer_kv_dtype=fp8
+            - --enable-prefix-caching
+            - --disable-flashinfer-autotune
             - --enable-auto-tool-choice
             - --tool-call-parser=qwen4
             - --reasoning-parser=qwen4
-            - '--speculative-config={"method":"mtp","num_speculative_tokens":3}'
-            - '--limit-mm-per-prompt={"image":0,"video":0}'
+            - '--speculative-config={"method":"mtp","num_speculative_tokens":1}'
+            - '--engram-config={"disk_offload": true}'
             - --download-dir=/models/hf
           env:
             - {name: HF_HOME, value: /models/hf}
             - {name: HF_HUB_CACHE, value: /models/hf}
             - {name: VLLM_CACHE_ROOT, value: /models/hf/vllm-cache}
-            - {name: VLLM_USE_RUST_FRONTEND, value: "1"}
-            - {name: VLLM_ENGINE_READY_TIMEOUT_S, value: "3600"}   # first start: FlashInfer JIT > 600 s
+            - {name: VLLM_ENGINE_READY_TIMEOUT_S, value: "3600"}   # first start: download + JIT
             - name: HF_TOKEN
               valueFrom: {secretKeyRef: {name: hf-token, key: token, optional: true}}
           ports: [{name: http, containerPort: 8000}]
-          # first start downloads ~40 GB and JIT-compiles: allow 60 min
+          # first start downloads ~47 GB and JIT-compiles: allow 60 min (later starts ~90 s)
           startupProbe: {httpGet: {path: /health, port: http}, periodSeconds: 10, failureThreshold: 360}
           readinessProbe: {httpGet: {path: /health, port: http}, periodSeconds: 5}
           resources:
-            requests: {cpu: "4", memory: 78Gi, nvidia.com/gpu: "1"}   # request = limit (shared LLM pool)
-            limits: {memory: 78Gi, nvidia.com/gpu: "1"}
+            requests: {cpu: "4", memory: 46Gi, nvidia.com/gpu: "1"}   # request = limit (shared LLM pool)
+            limits: {memory: 46Gi, nvidia.com/gpu: "1"}
           volumeMounts:
             - {name: models, mountPath: /models}
             - {name: shm, mountPath: /dev/shm}
