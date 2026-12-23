@@ -15,6 +15,7 @@
 #   --quick             smaller samples (~1.5 h per model with thinking); default is the full set
 #   --runs N            repeat the sampled suites N times (default 1; 3 for a final decision)
 #   --suites "..."      subset of: tools vision needle load lm code ab  (default: all)
+#   --lm-tasks "..."    subset of the lm suite: ifeval gpqa gsm8k mmlu  (default: all four)
 #   --concurrency N     parallel requests per suite (default 4)
 #   --port N            settings proxy port (default 18100)
 set -euo pipefail
@@ -22,17 +23,19 @@ LAB=$(cd "$(dirname "$0")/.." && pwd)
 cd "$LAB"
 
 LABEL= URL= MODEL= THINK=on QUICK=0 RUNS=1 SUITES="tools vision needle load lm code ab" CONC=4 PORT=18100
+LMTASKS="ifeval gpqa gsm8k mmlu"
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --label) LABEL=$2; shift 2 ;; --url) URL=$2; shift 2 ;; --model) MODEL=$2; shift 2 ;;
     --thinking) THINK=$2; shift 2 ;; --quick) QUICK=1; shift ;; --runs) RUNS=$2; shift 2 ;;
-    --suites) SUITES=$2; shift 2 ;; --concurrency) CONC=$2; shift 2 ;; --port) PORT=$2; shift 2 ;;
-    -h|--help) sed -n '2,22p' "$0"; exit 0 ;;
+    --suites) SUITES=$2; shift 2 ;; --lm-tasks) LMTASKS=$2; shift 2 ;; --concurrency) CONC=$2; shift 2 ;; --port) PORT=$2; shift 2 ;;
+    -h|--help) sed -n '2,23p' "$0"; exit 0 ;;
     *) echo "unknown option $1" >&2; exit 2 ;;
   esac
 done
 [[ -n "$LABEL" && -n "$URL" && -n "$MODEL" ]] || { echo "need --label, --url and --model" >&2; exit 2; }
 want() { [[ " $SUITES " == *" $1 "* ]]; }
+lmwant() { [[ " $LMTASKS " == *" $1 "* ]]; }
 MODE=$([[ $THINK == on ]] && echo think || echo nothink)
 OUT="results/shootout/${LABEL}-${MODE}"
 mkdir -p "$OUT"
@@ -45,7 +48,11 @@ served=$(curl -s "$URL/v1/models" | python3 -c 'import json,sys; print(" ".join(
 [[ " $served " == *" $MODEL "* ]] || { echo "server serves [$served], not $MODEL" >&2; exit 1; }
 if want lm; then
   command -v lm_eval >/dev/null || { echo "lm_eval missing: pip install -r shootout/requirements.txt" >&2; exit 1; }
-  [[ -n "${HF_TOKEN:-}" ]] || echo "note: HF_TOKEN not set — GPQA Diamond is a gated dataset and will be skipped"
+  # a token in HF_TOKEN or one saved by `hf auth login` both work for the gated GPQA dataset
+  HAVE_HF=$(python3 -c 'from huggingface_hub import get_token; print(1 if get_token() else 0)' 2>/dev/null || echo 0)
+  if [[ $HAVE_HF != 1 ]] && lmwant gpqa; then
+    echo "note: no Hugging Face token (HF_TOKEN or hf auth login) — GPQA Diamond is gated and will be skipped"
+  fi
 fi
 if want code; then
   command -v evalplus.evaluate >/dev/null || { echo "evalplus missing: pip install -r shootout/requirements.txt" >&2; exit 1; }
@@ -97,16 +104,16 @@ for r in $(seq 1 "$RUNS"); do
     python3 tools/load_sweep.py --url "$P/t/load" --model "$MODEL" --out "$RUN/load.json"
   fi
   if want lm; then
-    log lm "IFEval (541)"
-    lm_task ifeval ""
-    if [[ -n "${HF_TOKEN:-}" ]]; then
+    if lmwant ifeval; then log lm "IFEval (541)"; lm_task ifeval ""; fi
+    if lmwant gpqa && [[ ${HAVE_HF:-0} == 1 ]]; then
       log lm "GPQA Diamond (198, gated)"
       lm_task gpqa_diamond_cot_zeroshot ""
     fi
-    log lm "GSM8K-Platinum ${GSM_LIMIT:-full}"
-    lm_task gsm8k_platinum_cot_zeroshot "$GSM_LIMIT"
-    log lm "MMLU-Pro ($MMLU_LIMIT per subject × 14)"
-    lm_task mmlu_pro "$MMLU_LIMIT" --fewshot_as_multiturn
+    if lmwant gsm8k; then log lm "GSM8K-Platinum ${GSM_LIMIT:-full}"; lm_task gsm8k_platinum_cot_zeroshot "$GSM_LIMIT"; fi
+    if lmwant mmlu; then
+      log lm "MMLU-Pro ($MMLU_LIMIT per subject × 14)"
+      lm_task mmlu_pro "$MMLU_LIMIT" --fewshot_as_multiturn
+    fi
   fi
   if want code; then
     for ds in $CODESETS; do

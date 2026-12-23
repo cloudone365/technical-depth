@@ -60,7 +60,7 @@ lm_eval ls tasks 2>/dev/null | grep -cE "^\|(gpqa_diamond_cot_zeroshot|mmlu_pro|
 ```
 🟩 **Expected:** the install finishes without errors and the count is `4` (the four lm-eval tasks are found).
 
-GPQA Diamond is gated. Accept its terms once at huggingface.co/datasets/Idavidrein/gpqa (signed in), create a read token, then `export HF_TOKEN=hf_…` in the shell that runs the tests. Without it, GPQA is skipped and the rest runs.
+GPQA Diamond is gated. Accept its terms once at huggingface.co/datasets/Idavidrein/gpqa (signed in) and create a read token. Then either `hf auth login` once (the token is saved on the Spark) or `export HF_TOKEN=hf_…` in the shell that runs the tests. Without a token, GPQA is skipped and the rest runs; add it later with `--suites lm --lm-tasks gpqa`.
 
 **Your prompts (recommended):** edit `data/ab_prompts.jsonl`. It has 30 seed prompts across voice, contact center, data center, AI networking, Kubernetes, LLM serving, automation, Python, writing and reasoning. Replace them with real questions you ask, keeping one JSON object per line: `{"id": "ab01", "topic": "...", "prompt": "..."}`.
 
