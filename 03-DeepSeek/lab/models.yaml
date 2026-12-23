@@ -26,6 +26,7 @@
 #   mixtral-8x7b-fp8 + bge-m3 + apps                      0.61   70 + 9 + ~9 Gi
 #   r1-32b alone                                          0.70   87 Gi (+ Qdrant 2 Gi)
 #   r1-7b + qwen3.6-35b-nvfp4 (vllm-next) + bge-m3 + apps  0.56   28 + 40 + 9 + ~9 Gi
+#   r1-7b + qwen4-35b-nvfp4 (vllm-next) + bge-m3 + apps     0.60   28 + 46 + 9 + ~9 Gi (92: over 90, see k8s/upgrade/vllm-next)
 models:
   - name: r1-1.5b
     hf: deepseek-ai/DeepSeek-R1-Distill-Qwen-1.5B
@@ -108,6 +109,16 @@ models:
     weights: 20GB
     args: [--reasoning-parser=qwen3, --max-num-seqs=32, '--speculative-config={"method":"mtp","num_speculative_tokens":2}', --enable-auto-tool-choice, --tool-call-parser=qwen3_coder]
     use: step 3 of the fast lane (Chapter 06 Task 5.8) - MoE 35B/3B active in Blackwell-native NVFP4 with an MTP head; needs the newer vLLM image (k8s/upgrade/vllm-next), not 25.09
+  - name: qwen4-35b-nvfp4
+    hf: RadixArk/Qwen4-35B-A3B-NVFP4
+    util: 0.34
+    max_len: 262144
+    mem: 46Gi
+    weights: 47GB
+    args: [--trust-remote-code, --kv-cache-dtype=fp8, --disable-flashinfer-autotune, --reasoning-parser=qwen4, --max-num-seqs=32,
+           '--speculative-config={"method":"mtp","num_speculative_tokens":1}', '--engram-config={"disk_offload": true}',
+           --enable-auto-tool-choice, --tool-call-parser=qwen4]
+    use: fast lane default since 2026-12-23 (won the shoot-out A/B 27-3, 3-5x faster); needs vllm/vllm-openai:qwen4 (k8s/upgrade/vllm-next)
   - name: llama-3.1-8b
     hf: meta-llama/Llama-3.1-8B-Instruct
     util: 0.20
