@@ -8,25 +8,17 @@
 # bge-m3, quota ≈ 47 + 40 = 87 of 90 Gi (pause llama-gptoss, or park bge-m3, while testing).
 # Verify the tag has an arm64 manifest first (Task 5.8 step A), then pin it here AND in
 # versions.env (VLLM_NEXT_IMAGE) so CI and the docs agree.
-#
-# 2026-12-23: switched from Qwen3.6 to Qwen4-35B-A3B NVFP4 (models.yaml qwen4-35b-nvfp4) after the
-# model shoot-out (shootout/README.md): blind A/B 27-3, median answer 12 s vs 48 s, 2-4 pts lower on
-# GPQA/IFEval/HumanEval+. Budget now util 0.34 + r1-7b 0.20 + bge-m3 0.03 = 0.57, pod 46 Gi (+6).
-# serving-budget stays 90 Gi: before rolling out, `Used limits.memory` minus 40 plus 46 must be <= 90.
-# Roll back: resources -> ../../models/qwen3.6-35b-nvfp4, images -> newName nvcr.io/nvidia/vllm,
-# newTag 26.09-py3, LiteLLM fast/smart -> hosted_vllm/qwen3.6-35b-nvfp4.
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 resources:
-  - ../../models/qwen4-35b-nvfp4
+  - ../../models/qwen3.6-35b-nvfp4
 nameSuffix: -next
 labels:
   - pairs: {app: vllm-next}
     includeSelectors: true
 images:
   - name: nvcr.io/nvidia/vllm
-    newName: vllm/vllm-openai      # Qwen4 needs the upstream qwen4 build (no NGC tag yet)
-    newTag: qwen4
+    newTag: 26.09-py3
 patches:
   # Keep vLLM's torch.compile / AOT cache on the model-cache volume, so a restart loads the
   # compiled graphs instead of recompiling (measured 2026-12-12: init engine 196 s -> 101 s,
