@@ -56,7 +56,7 @@ Switch to Qwen4 only if **all** hold (`tools/shootout_report.py --candidate`):
 cd ~/technical-depth && git pull -q && cd 03-DeepSeek/lab
 python3 -m venv ~/.venvs/shootout && source ~/.venvs/shootout/bin/activate
 pip install -q -r shootout/requirements.txt
-lm_eval ls tasks 2>/dev/null | grep -cE "gpqa_diamond_cot_zeroshot|^\|mmlu_pro |ifeval |gsm8k_platinum_cot_zeroshot"
+lm_eval ls tasks 2>/dev/null | grep -cE "^\|(gpqa_diamond_cot_zeroshot|mmlu_pro|ifeval|gsm8k_platinum_cot_zeroshot) "
 ```
 🟩 **Expected:** the install finishes without errors and the count is `4` (the four lm-eval tasks are found).
 
