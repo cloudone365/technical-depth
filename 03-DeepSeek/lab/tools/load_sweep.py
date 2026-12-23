@@ -33,9 +33,11 @@ def pct(v, p):
     return v[min(len(v) - 1, int(round(p / 100 * (len(v) - 1))))] if v else None
 
 
-def one(url, model, key, max_tokens):
+def one(url, model, key, max_tokens, think=None):
     body = {"model": model, "stream": True, "max_tokens": max_tokens, "ignore_eos": True,
             "stream_options": {"include_usage": True}, "messages": [{"role": "user", "content": PROMPT}]}
+    if think is not None:   # straight to vLLM: thinking on would stream only reasoning, so TTFT/tok/s per user read empty
+        body["chat_template_kwargs"] = {"enable_thinking": think}
     req = urllib.request.Request(url.rstrip("/") + "/v1/chat/completions", data=json.dumps(body).encode(),
                                  headers={"Content-Type": "application/json", "Authorization": f"Bearer {key}"})
     t0 = time.perf_counter()
@@ -50,7 +52,7 @@ def one(url, model, key, max_tokens):
                 toks = d["usage"].get("completion_tokens", toks)
             for ch in d.get("choices", []):
                 dl = ch.get("delta", {})
-                if (dl.get("content") or dl.get("reasoning_content")) and first is None:
+                if (dl.get("content") or dl.get("reasoning") or dl.get("reasoning_content")) and first is None:   # vLLM >= 0.11 streams thinking as "reasoning"
                     first = time.perf_counter()
     end = time.perf_counter()
     ttft = (first or end) - t0
@@ -66,15 +68,18 @@ def main():
     ap.add_argument("--levels", type=int, nargs="+", default=[1, 4, 8, 16])
     ap.add_argument("--max-tokens", type=int, default=256)
     ap.add_argument("--out")
+    ap.add_argument("--no-think", action="store_true",
+                    help="send enable_thinking=false (use when --url is vLLM itself, not the settings proxy)")
     a = ap.parse_args()
-    one(a.url, a.model, a.api_key, 16)                       # warm-up (prefix cache, graphs)
+    think = False if a.no_think else None
+    one(a.url, a.model, a.api_key, 16, think)                       # warm-up (prefix cache, graphs)
     out = []
     print(f"{'users':>5} {'reqs':>5} {'TTFT p50':>9} {'TTFT p95':>9} {'tok/s/user':>11} {'total tok/s':>12}")
     for c in a.levels:
         n = max(8, 2 * c)
         t0 = time.perf_counter()
         with cf.ThreadPoolExecutor(c) as ex:
-            rows = list(ex.map(lambda _: one(a.url, a.model, a.api_key, a.max_tokens), range(n)))
+            rows = list(ex.map(lambda _: one(a.url, a.model, a.api_key, a.max_tokens, think), range(n)))
         wall = time.perf_counter() - t0
         tt = [r["ttft"] for r in rows]
         lvl = {"users": c, "requests": n, "ttft_p50": pct(tt, 50), "ttft_p95": pct(tt, 95),
