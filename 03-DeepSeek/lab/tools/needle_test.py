@@ -62,7 +62,9 @@ def main():
     ap.add_argument("--lengths", type=int, nargs="+", default=[2000, 8000, 32000], help="approx. tokens")
     ap.add_argument("--depths", type=float, nargs="+", default=[0.1, 0.5, 0.9])
     ap.add_argument("--max-tokens", type=int, default=2048)
+    ap.add_argument("--out", help="write results as JSON (model shoot-out)")
     a = ap.parse_args()
+    rows = []
     rnd = random.Random(7)
     print(f"{'tokens≈':>8} {'depth':>6} {'prompt_tok':>10} {'TTFT s':>8}  result")
     hits = total = 0
@@ -78,8 +80,14 @@ def main():
             ok = code in text
             hits += ok
             total += 1
+            rows.append({"tokens": L, "depth": depth, "prompt_tokens": ptok, "ttft": round(ttft, 2), "ok": ok})
             print(f"{L:8d} {depth:6.1f} {ptok:10d} {ttft:8.2f}  {'✓' if ok else '✗ ' + repr(text.strip()[:60])}")
     print(f"\n{hits}/{total} needles found")
+    if a.out:
+        import pathlib
+        pathlib.Path(a.out).parent.mkdir(parents=True, exist_ok=True)
+        json.dump({"suite": "needle", "model": a.model, "n": total, "correct": hits, "rows": rows},
+                  open(a.out, "w"), indent=1)
 
 
 if __name__ == "__main__":
