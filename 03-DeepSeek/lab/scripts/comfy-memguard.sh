@@ -4,7 +4,7 @@
 # The GB10's 128 GB is one pool shared by the GPU, the OS and every pod, and there is no
 # swap: when it runs out the box freezes instead of killing a process. ComfyUI keeps models
 # and earlier results cached, so "available" drifts down while you generate. This watchdog
-# checks MemAvailable every few seconds and steps in, gently first:
+# checks MemAvailable every 15 seconds and steps in, gently first:
 #
 #   available < SOFT (20 GiB)  ComfyUI idle   → POST /free (unload models + cache), drop file cache
 #   available < HARD (12 GiB)                 → POST /interrupt (cancel the running job), then free
@@ -22,7 +22,7 @@ set -euo pipefail
 SOFT_GIB=${SOFT_GIB:-20}
 HARD_GIB=${HARD_GIB:-12}
 KILL_GIB=${KILL_GIB:-6}
-INTERVAL=${INTERVAL:-5}          # seconds between checks
+INTERVAL=${INTERVAL:-15}         # seconds between checks
 COOLDOWN=${COOLDOWN:-60}         # seconds between two frees (a free takes a moment to show)
 COMFY=${COMFY:-http://127.0.0.1:8188}
 MEMINFO=${MEMINFO:-/proc/meminfo}
