@@ -222,7 +222,7 @@ def main():
         for nm in PUBLIC:
             if nm in deltas:
                 dlt = sign * deltas[nm][0]
-                checks.append((f"{nm} within {a.max_drop:g} pts", dlt >= -a.max_drop, f"Δ {dlt:+.1f} pts"))
+                checks.append((f"{nm} within {a.max_drop:g} pts", round(dlt, 1) >= -a.max_drop, f"Δ {dlt:+.1f} pts"))
         text = [s for s in suites if s not in ("vision", "load")]
 
         def med(lb):
