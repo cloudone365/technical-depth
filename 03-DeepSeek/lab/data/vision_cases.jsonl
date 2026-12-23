@@ -1,0 +1,14 @@
+{"id": "v01", "image": "vision/v01.png", "question": "Which day has the highest value in this chart? Answer with the day only.", "answer_any": ["tue", "tuesday"]}
+{"id": "v02", "image": "vision/v02.png", "question": "What value does the chart show for Thursday? Answer with the number only.", "answer_any": ["25"]}
+{"id": "v03", "image": "vision/v03.png", "question": "Which pod in this terminal output is not healthy? Answer with the pod name only.", "answer_any": ["api-gateway"]}
+{"id": "v04", "image": "vision/v04.png", "question": "How many circles are in this image? Do not count squares. Answer with the number only.", "answer_any": ["7", "seven"]}
+{"id": "v05", "image": "vision/v05.png", "question": "What is the total amount due on this invoice? Answer with the number only.", "answer_any": ["1284.50", "1,284.50", "1284.5"]}
+{"id": "v06", "image": "vision/v06.png", "question": "What color is the triangle? Answer with one word.", "answer_any": ["red"]}
+{"id": "v07", "image": "vision/v07.png", "question": "In this network diagram, which device connects directly to both leaf-a and leaf-b? Answer with the device name only.", "answer_any": ["core-sw1"]}
+{"id": "v08", "image": "vision/v08.png", "question": "Which category has the largest share in this pie chart? Answer with the category name only.", "answer_any": ["storage"]}
+{"id": "v09", "image": "vision/v09.png", "question": "What number does this Python code print? Answer with the number only.", "answer_any": ["9"]}
+{"id": "v10", "image": "vision/v10.png", "question": "In which month does the line reach its peak? Answer with the month only.", "answer_any": ["apr", "april"]}
+{"id": "v11", "image": "vision/v11.png", "question": "At what time does the maintenance window start? Answer in HH:MM.", "answer_any": ["02:00", "2:00"]}
+{"id": "v12", "image": "vision/v12.png", "question": "Which direction does the arrow point: left, right, up or down? Answer with one word.", "answer_any": ["left"]}
+{"id": "v13", "image": "vision/v13.png", "question": "According to the table, which pod uses the most GPU memory? Answer with the pod name only.", "answer_any": ["vllm-next"]}
+{"id": "v14", "image": "vision/v14.png", "question": "What is the serial number (SN) on this label? Answer with the serial only.", "answer_any": ["7Q4-K82-ZT9"]}

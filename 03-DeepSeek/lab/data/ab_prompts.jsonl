@@ -1,0 +1,30 @@
+{"id": "ab01", "topic": "voice", "prompt": "Cisco CUBE: calls from Webex Calling through a Local Gateway fail with SIP 488 Not Acceptable Here. Walk me through the likely causes and the exact debug commands to confirm each one."}
+{"id": "ab02", "topic": "voice", "prompt": "Write an IOS-XE voice class sip-profiles rule that rewrites the From header user part to a fixed E.164 number +17035550100 for outbound calls, and explain how to test it."}
+{"id": "ab03", "topic": "voice", "prompt": "Explain how CUBE high availability with box-to-box redundancy keeps calls up during a failover, and what it does NOT protect against."}
+{"id": "ab04", "topic": "voice", "prompt": "Compare dial-peer matching on CUBE: incoming called-number vs. uri vs. destination-pattern. Which takes precedence and why does it matter for troubleshooting?"}
+{"id": "ab05", "topic": "contact-center", "prompt": "In Webex Contact Center, a caller is stuck in queue although agents are Available. List the configuration and routing reasons this can happen, most likely first."}
+{"id": "ab06", "topic": "contact-center", "prompt": "Design an outbound email flow in Webex Connect that avoids mail loops when a customer's mailbox sends an auto-reply. Be specific about the checks."}
+{"id": "ab07", "topic": "contact-center", "prompt": "Draft a short email to a customer's IT lead asking for the SMTP relay details we need to finish their contact-center email channel. Professional, under 150 words."}
+{"id": "ab08", "topic": "datacenter", "prompt": "Cisco ACI: an EPG can reach its default gateway but not a server in another EPG in the same VRF. What do you check, in order?"}
+{"id": "ab09", "topic": "datacenter", "prompt": "Explain VXLAN EVPN symmetric IRB to a network engineer who knows VLANs and OSPF but not EVPN. Use one concrete packet walk."}
+{"id": "ab10", "topic": "datacenter", "prompt": "NDFC shows a switch 'out of sync' after a manual CLI change. What are the safe options to fix it, and what are the risks of each?"}
+{"id": "ab11", "topic": "ai-networking", "prompt": "Explain why RoCEv2 needs PFC and ECN on a Spectrum-X fabric, and what happens to an all-reduce if PFC is misconfigured on one leaf."}
+{"id": "ab12", "topic": "ai-networking", "prompt": "On Cumulus Linux with NVUE, how do I configure lossless RoCE on all switch ports and verify it is working? Give commands."}
+{"id": "ab13", "topic": "ai-networking", "prompt": "An InfiniBand fabric shows symbol errors increasing on one link. How do I find the cable, decide whether to replace it, and verify the fix?"}
+{"id": "ab14", "topic": "kubernetes", "prompt": "A vLLM pod on a single-node cluster is stuck in Pending with 'exceeded quota'. Explain how to find which resource is short and three ways to fix it."}
+{"id": "ab15", "topic": "kubernetes", "prompt": "Write a Kubernetes NetworkPolicy that lets pods in namespace llm-serving reach a service on the node's host IP 192.168.0.100 port 8188 and nothing else outside the namespace."}
+{"id": "ab16", "topic": "kubernetes", "prompt": "Explain the difference between requests and limits for memory on a unified-memory GPU box like the DGX Spark, and why request = limit is a good rule there."}
+{"id": "ab17", "topic": "llm-serving", "prompt": "My vLLM server's time to first token jumps from 0.2 s to 8 s when 6 users are active. List the likely causes and what metric or log shows each."}
+{"id": "ab18", "topic": "llm-serving", "prompt": "Explain speculative decoding with MTP in plain language, and when it makes a model slower instead of faster."}
+{"id": "ab19", "topic": "llm-serving", "prompt": "Should I serve a 35B MoE model in NVFP4 or FP8 on a GB10? Give the trade-offs in speed, memory and quality, and how I would measure them."}
+{"id": "ab20", "topic": "automation", "prompt": "Write an Ansible task list that checks a Cumulus switch's BGP neighbors are Established and fails the play with a clear message if any are not."}
+{"id": "ab21", "topic": "automation", "prompt": "Write a bash script that parks every vLLM deployment in a namespace (scale to 0), remembers the old replica counts, and restores them later."}
+{"id": "ab22", "topic": "python", "prompt": "Write a Python function that parses Kubernetes memory quantities ('512Mi', '6Gi', '1.5Ti', '1000') into bytes, with tests."}
+{"id": "ab23", "topic": "python", "prompt": "Here is a slow loop: for each of 2 million log lines, check if any of 5,000 keywords appears. How do I make it fast in Python? Show code."}
+{"id": "ab24", "topic": "writing", "prompt": "Write a one-paragraph LinkedIn post about measuring two local LLMs on a DGX Spark and finding that the 'slower' one answers faster because it thinks less."}
+{"id": "ab25", "topic": "writing", "prompt": "Summarize, in 5 bullet points for a manager, why a proof-of-concept moved from a cloud API to a local GPU box."}
+{"id": "ab26", "topic": "writing", "prompt": "Rewrite this to be clearer and shorter: 'Due to the fact that the gateway was not able to be reached by the system at that point in time, the calls were not able to be completed.'"}
+{"id": "ab27", "topic": "reasoning", "prompt": "A team has 3 GPUs per server, 4 servers, and each training job needs 5 GPUs on as few servers as possible. How many jobs can run at once, and how should they be placed?"}
+{"id": "ab28", "topic": "reasoning", "prompt": "Two log files disagree: the switch says the link went down at 14:02:11 UTC, the server says 09:02:13. Is this the same event? Explain your reasoning."}
+{"id": "ab29", "topic": "reasoning", "prompt": "Our monthly cloud bill for inference is $2,400. A local box costs $7,000 and $40 a month in power. After how many months does the box pay for itself, and what assumptions could break that?"}
+{"id": "ab30", "topic": "study", "prompt": "Quiz me: give me 5 hard multiple-choice questions on NVIDIA Spectrum-X adaptive routing and congestion control, with the answers at the end."}

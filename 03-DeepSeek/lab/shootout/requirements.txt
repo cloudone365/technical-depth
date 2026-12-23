@@ -1,0 +1,3 @@
+# Model shoot-out harnesses (no PyTorch needed: they call the model over its API)
+lm-eval[api,ifeval]==0.4.13
+evalplus==0.3.1
