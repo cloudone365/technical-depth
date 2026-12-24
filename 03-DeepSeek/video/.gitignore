@@ -1,0 +1,11 @@
+*/wav/
+*/scenes/
+*/stills/
+*/durations.json
+*/voice.wav
+*/v.mp4
+*/list.txt
+*/tts.log
+*.mp4
+__pycache__/
+*/build.log
